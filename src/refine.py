@@ -21,6 +21,20 @@ import numpy as np
 from src.boundaries import snap_to_sentences, words_in
 from src.paths import ROOT, work_dir
 
+
+def load_env() -> None:
+    """Baca .env sederhana (KEY=VALUE) tanpa menimpa env yang sudah ada."""
+    env = ROOT / ".env"
+    if not env.exists():
+        return
+    for line in env.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+
+load_env()       # sebelum membaca model, supaya CLIP_LLM_MODEL / GEMINI_MODEL di .env ikut terpakai
 CLAUDE_MODEL = os.getenv("CLIP_LLM_MODEL", "claude-opus-5-5")
 # Model pertama yang tidak sibuk yang dipakai (free tier sering kena 503/429 saat ramai).
 GEMINI_MODELS = [m for m in [os.getenv("GEMINI_MODEL"), "gemini-3.5-flash", "gemini-3.8-flash",
@@ -85,18 +99,6 @@ SCHEMA = {
     "required": ["clips"],
     "additionalProperties": False,
 }
-
-
-def load_env() -> None:
-    """Baca .env sederhana (KEY=VALUE) tanpa menimpa env yang sudah ada."""
-    env = ROOT / ".env"
-    if not env.exists():
-        return
-    for line in env.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if line and not line.startswith("#") and "=" in line:
-            k, v = line.split("=", 1)
-            os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
 
 
 def providers() -> list[str]:

@@ -11,7 +11,10 @@
     <button class="brand" id="home-btn" title="Beranda">
       <span class="logo">K</span><span>KlipYerOnline</span>
     </button>
-    <div class="chips" id="chips"></div>
+    <div class="top-right">
+      <button class="chips" id="chips" title="Buka Pengaturan"></button>
+      <button id="settings-btn" class="btn ghost small">Pengaturan</button>
+    </div>
   </header>
 
   <main>
@@ -116,6 +119,89 @@
         </div>
       </div>
       <div id="clips" class="clips"></div>
+    </section>
+    <!-- Pengaturan: .env, .secrets/, dan pemeriksaan tools -->
+    <section id="view-settings" hidden>
+      <div class="proj-head">
+        <button class="btn ghost small back-home">← Kembali</button>
+        <div class="proj-meta"><h2>Pengaturan</h2>
+          <span class="muted">Disimpan di <code>.env</code> dan <code>.secrets/</code> pada folder repo. Keduanya tidak ikut di-commit.</span>
+        </div>
+      </div>
+
+      <div class="set-grid">
+        <section class="card">
+          <h3>AI pemilih clip</h3>
+          <p class="muted small">Urutan dicoba: Claude, lalu Gemini, lalu heuristik (tanpa AI). API key tidak pernah ditampilkan lagi setelah disimpan.</p>
+          <div class="field">
+            <label for="k-anthropic">Claude API key <span class="state" data-key="ANTHROPIC_API_KEY"></span></label>
+            <div class="row"><input id="k-anthropic" type="password" placeholder="sk-ant-..." autocomplete="off">
+              <button class="btn small" data-save="ANTHROPIC_API_KEY" data-input="k-anthropic">Simpan</button>
+              <button class="btn ghost small" data-clear="ANTHROPIC_API_KEY">Hapus</button></div>
+          </div>
+          <div class="field">
+            <label for="m-claude">Model Claude</label>
+            <div class="row"><input id="m-claude" placeholder="claude-opus-5-5 (bawaan)" data-env="CLIP_LLM_MODEL">
+              <button class="btn small" data-save="CLIP_LLM_MODEL" data-input="m-claude">Simpan</button></div>
+          </div>
+          <div class="field">
+            <label for="k-gemini">Gemini API key <span class="state" data-key="GEMINI_API_KEY"></span></label>
+            <div class="row"><input id="k-gemini" type="password" placeholder="AIza..." autocomplete="off">
+              <button class="btn small" data-save="GEMINI_API_KEY" data-input="k-gemini">Simpan</button>
+              <button class="btn ghost small" data-clear="GEMINI_API_KEY">Hapus</button></div>
+            <p class="muted small">Ada free tier: aistudio.google.com → Get API key.</p>
+          </div>
+          <div class="field">
+            <label for="m-gemini">Model Gemini utama</label>
+            <div class="row"><input id="m-gemini" placeholder="gemini-3.5-flash (bawaan)" data-env="GEMINI_MODEL">
+              <button class="btn small" data-save="GEMINI_MODEL" data-input="m-gemini">Simpan</button></div>
+          </div>
+        </section>
+
+        <section class="card">
+          <h3>YouTube</h3>
+          <div class="field">
+            <label>Upload (OAuth <code>client_secret.json</code>, tipe Desktop app)</label>
+            <p id="yt-state" class="muted small"></p>
+            <div class="row">
+              <label class="btn small file-btn">Pilih file…<input id="f-client" type="file" accept=".json,application/json" hidden></label>
+              <button id="yt-logout" class="btn ghost small">Keluar akun YouTube</button>
+            </div>
+          </div>
+          <div class="field">
+            <label>cookies.txt (kalau YouTube minta verifikasi "bukan bot")</label>
+            <p id="ck-state" class="muted small"></p>
+            <div class="row">
+              <label class="btn small file-btn">Pilih file…<input id="f-cookies" type="file" accept=".txt,text/plain" hidden></label>
+              <button id="ck-clear" class="btn ghost small">Hapus cookies</button>
+            </div>
+            <p class="muted small">Pakai akun YouTube <strong>cadangan</strong>, bukan akun utama. Ekspor dengan ekstensi "Get cookies.txt LOCALLY" saat membuka youtube.com.</p>
+          </div>
+        </section>
+
+        <section class="card">
+          <h3>Transkrip</h3>
+          <div class="field">
+            <label for="m-whisper">Model whisper</label>
+            <div class="row">
+              <select id="m-whisper" data-env="WHISPER_MODEL">
+                <option value="">large-v3-turbo (bawaan, butuh GPU)</option>
+                <option value="medium">medium</option>
+                <option value="small">small (paling ringan)</option>
+              </select>
+              <button class="btn small" data-save="WHISPER_MODEL" data-input="m-whisper">Simpan</button>
+            </div>
+            <p class="muted small">Model lain diunduh otomatis saat pertama dipakai.</p>
+          </div>
+        </section>
+
+        <section class="card">
+          <h3>Sistem</h3>
+          <ul id="sys-list" class="sys-list"></ul>
+          <p class="muted small">Folder repo: <code id="sys-root"></code></p>
+          <button id="sys-recheck" class="btn ghost small">Periksa lagi</button>
+        </section>
+      </div>
     </section>
   </main>
 
