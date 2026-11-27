@@ -21,7 +21,7 @@ from src.ingest import (StreamSource, download_audio, download_section, grab_pro
 from src.paths import out_dir, work_dir
 from src.reframe import preset_or_detect, track_face
 from src.refine import manual_prompt, providers, refine, refine_manual, retitle
-from src.render import render_vertical, video_size
+from src.render import join_hook, render_vertical, video_size
 from src.scan import build_candidates, scan, transcribe_full
 from src.score import find_candidates
 from src.summary import context_for, load_summary
@@ -37,6 +37,8 @@ TITLE_Y = {"cam": 60, "center": 260}
 # canvas      : selalu kanvas blur      center: selalu crop tengah      track: selalu ikuti wajah
 LAYOUTS = ("auto", "auto-canvas", "auto-track", "canvas", "center", "track")
 CANVAS_ZOOM = 1.0
+HOOK_PRE, HOOK_POST = 2.5, 1.0     # hook: punchline diputar duluan, 2.5 s sebelum sampai 1 s sesudahnya
+HOOK_MIN_CLIP = 10.0               # clip lebih pendek dari ini tidak perlu hook (sudah cepat)
 STREAM_TRIES = 3
 
 
@@ -160,6 +162,20 @@ def text_positions(layout: str, src_size) -> tuple[int, int]:
     return CAPTION_Y.get(layout, CAPTION_Y["center"]), TITLE_Y.get(layout, TITLE_Y["center"])
 
 
+def words_in_span(words: list[dict], a: float, b: float) -> list[dict]:
+    return [w for w in words if w["end"] > a and w["start"] < b]
+
+
+def value_at(keys: list[tuple[float, float]], t: float) -> float:
+    """Nilai titik kunci di detik t (linear di antara titik)."""
+    if t <= keys[0][0]:
+        return keys[0][1]
+    for (t0, x0), (t1, x1) in zip(keys, keys[1:]):
+        if t <= t1:
+            return x0 + (x1 - x0) * (t - t0) / max(t1 - t0, 1e-6)
+    return keys[-1][1]
+
+
 def follow_face(src, s: float, e: float, keep) -> list[tuple[float, float]] | None:
     """Titik kunci face tracking untuk clip [s, e], dipetakan ke timeline setelah jump cut."""
     if isinstance(src, StreamSource):
@@ -180,10 +196,12 @@ def follow_face(src, s: float, e: float, keep) -> list[tuple[float, float]] | No
 
 
 def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effects: str = "all",
-                cuts: bool = True, layout_pref: str = "auto", captions: str = "karaoke") -> dict:
+                cuts: bool = True, layout_pref: str = "auto", captions: str = "karaoke",
+                hook: bool = False) -> dict:
     """effects: "all" (SFX + zoom + lagu), "sfx" (tanpa lagu), atau "none".
     cuts: jump cut di jeda dan bagian diam (src.cuts).
-    layout_pref: salah satu LAYOUTS. captions: gaya caption (src.captions.STYLES)."""
+    layout_pref: salah satu LAYOUTS. captions: gaya caption (src.captions.STYLES).
+    hook: momen punchline diputar duluan (3-4 s) sebelum clip, disambung kilatan putih."""
     vid = meta["id"]
     s, e = plan["start"], plan["end"]
     out = out_dir(vid) / f"clip_{idx:02d}_{int(s)}.mp4"
@@ -192,6 +210,9 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
     punch = punch if punch is not None and s <= punch <= e else None
     keep = plan_keep(plan["words"], s, e, audio, punch) if cuts else [(0.0, e - s)]
     new_dur = total(keep)
+    use_hook = hook and punch is not None and e - s >= HOOK_MIN_CLIP
+    hook_span = (max(s, punch - HOOK_PRE), min(e, punch + HOOK_POST)) if use_hook else None
+    hook_info: dict = {}
 
     def render(src, offset: float) -> None:
         box = facecam(meta, src, s, cam_cache) if layout_pref.startswith("auto") else None
@@ -204,17 +225,34 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
         cam_cache["layout"] = layout
         size = (src.width, src.height) if isinstance(src, StreamSource) else None
         cap_y, title_y = text_positions(layout, size)
+        with_hook = hook_span is not None and isinstance(src, StreamSource)
         build_ass(remap_words(plan["words"], s, keep), s, s + new_dur, cap, pos=(540, cap_y),
-                  title=plan.get("title", ""), title_y=title_y, style=captions, note=plan.get("note", ""),
+                  title="" if with_hook else plan.get("title", ""),       # dengan hook, judul tampil di hook
+                  title_y=title_y, style=captions, note=plan.get("note", ""),
                   note_y=650 if layout == "cam" else None)     # cam: tepat di bawah panel kamera, tidak menutupi wajah
         canvas = CANVAS_ZOOM if layout == "canvas" else None
         fx = None if effects == "none" else {
             "punch": remap(punch - s, keep) if punch is not None else None,
             "seed": int(s), "music": effects == "all"}
+        main_out = work_dir(vid) / f"main_{int(s * 100)}.mp4" if with_hook else out
         if isinstance(src, StreamSource):
-            render_vertical(src, out, cap, box, s, e, fx=fx, keep=keep, canvas=canvas, track=track)
+            render_vertical(src, main_out, cap, box, s, e, fx=fx, keep=keep, canvas=canvas, track=track)
         else:
-            render_vertical(src, out, cap, box, fx=fx, keep=keep, canvas=canvas, track=track)
+            if hook_span:
+                log("  hook dilewati (sumber hasil download, bukan stream)")
+            render_vertical(src, main_out, cap, box, fx=fx, keep=keep, canvas=canvas, track=track)
+        if with_hook:
+            hs, he = hook_span
+            hcap = work_dir(vid) / f"hookcap_{int(s * 100)}.ass"
+            build_ass(words_in_span(plan["words"], hs, he), hs, he, hcap, pos=(540, cap_y),
+                      title=plan.get("title", ""), title_y=title_y, style=captions)
+            # tracking di hook: tahan posisi wajah saat punchline (hook pendek, kamera diam lebih enak)
+            htrack = [(0.0, value_at(track, remap(punch - s, keep)))] if track else None
+            hfx = None if effects == "none" else {"punch": punch - hs, "seed": int(s) + 1, "music": False}
+            hook_out = work_dir(vid) / f"hook_{int(s * 100)}.mp4"
+            render_vertical(src, hook_out, hcap, box, hs, he, fx=hfx, canvas=canvas, track=htrack)
+            hook_info["duration"] = join_hook(hook_out, main_out, out)
+            hook_info["span"] = [round(hs, 2), round(he, 2)]
 
     for attempt in range(STREAM_TRIES):
         try:
@@ -228,7 +266,8 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
         render(download_section(meta["url"], vid, s, e, f"raw_{int(s * 100)}_{int(e * 100)}"), 0)
         how = "download"
     layout = cam_cache.get("layout", "center")
-    return {"file": str(out.name), "start": s, "end": e, "duration": round(new_dur, 2),
+    return {"file": str(out.name), "start": s, "end": e, "duration": round(hook_info.get("duration", new_dur), 2),
+            "hook": hook_info.get("span"),
             "cut": round(e - s - new_dur, 2), "score": plan["score"], "llm_score": plan.get("llm_score"),
             "layout": layout, "title": plan["title"], "punchline": plan["punchline"], "reason": plan["reason"],
             "source": how, "link": f"https://youtu.be/{vid}?t={int(s)}", "text": plan["text"],
@@ -237,7 +276,7 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
 
 def run(url: str, top: int = 3, pool: int | None = None, effects: str = "all",
         quick: bool = False, cuts: bool = True, layout: str = "auto", captions: str = "karaoke",
-        manual: bool = False, answer: str | None = None) -> list[dict]:
+        manual: bool = False, answer: str | None = None, hook: bool = False) -> list[dict]:
     t0 = time.time()
     meta = load_or_fetch_metadata(url)
     log(f"{meta['title']} ({meta['channel']}, {fmt(meta['duration'])})")
@@ -247,7 +286,7 @@ def run(url: str, top: int = 3, pool: int | None = None, effects: str = "all",
     clips = []
     for i, p in enumerate(plans, 1):
         t = time.time()
-        clips.append(render_clip(meta, p, i, cam_cache, audio, effects, cuts, layout, captions))
+        clips.append(render_clip(meta, p, i, cam_cache, audio, effects, cuts, layout, captions, hook))
         log(f"render clip {i}/{len(plans)}: {fmt(p['start'])}-{fmt(p['end'])} "
             f"via {clips[-1]['source']} ({time.time() - t:.0f} s)")
     summary = out_dir(meta["id"]) / "clips.json"
@@ -288,6 +327,8 @@ def main() -> None:
     ap.add_argument("--captions", choices=CAPTION_STYLES, default="karaoke",
                     help="karaoke = 3 kata, kata aktif kuning (default), pop = satu kata besar, "
                          "standard = kalimat pendek putih, none = tanpa caption")
+    ap.add_argument("--hook", action="store_true",
+                    help="putar momen punchline (3-4 s) duluan di awal clip, disambung kilatan putih")
     ap.add_argument("--manual", action="store_true",
                     help="tanpa API key: tulis prompt ke out/<id>/manual_prompt.txt untuk ChatGPT/Gemini, "
                          "lalu jalankan ulang dengan --answer <file jawaban>")
@@ -298,7 +339,7 @@ def main() -> None:
     try:
         answer = Path(args.answer).read_text(encoding="utf-8") if args.answer else None
         clips = run(args.url, args.top, args.pool, args.effects, args.quick, not args.no_cuts, args.layout,
-                    args.captions, args.manual or answer is not None, answer)
+                    args.captions, args.manual or answer is not None, answer, args.hook)
     except ManualPending as m:     # bukan error: aplikasi menampilkan prompt lalu menunggu jawaban
         log(f"prompt manual siap ({m.n} kandidat): {m.prompt_path}")
         print("KLIP_MANUAL " + json.dumps({"prompt": str(m.prompt_path), "candidates": m.n}), flush=True)
