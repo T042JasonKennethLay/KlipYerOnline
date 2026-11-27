@@ -211,6 +211,7 @@ $("job-form").addEventListener("submit", async (e) => {
     layout: $("layout").value,
     captions: $("captions").value,
     manual: $("manual").checked,
+    hook: $("hook").checked,
   };
   try {
     await invoke("start_pipeline", { opts });
@@ -431,6 +432,7 @@ function clipCard(p, c, n) {
   const layoutName = { cam: "facecam", canvas: "kanvas blur", center: "crop tengah", track: "ikuti wajah" }[c.layout] || c.layout;
   const meta = [dur(c.duration), layoutName, `sumber ${dur(c.start)}`];
   if (c.cut > 0.5) meta.push(`jump cut −${Math.round(c.cut)}s`);
+  if (c.hook) meta.push("hook");
   el.querySelector(".c-meta").textContent = meta.join(" · ");
   el.querySelector(".c-reason").textContent = [c.note ? `Konteks: ${c.note}.` : "", c.reason && c.reason !== "heuristik" ? c.reason : ""]
     .filter(Boolean).join(" ");
@@ -580,7 +582,7 @@ window.addEventListener("open-settings", openSettings);
 document.querySelectorAll(".back-home").forEach((b) => b.addEventListener("click", () => show("home")));
 
 // ---------- opsi clip diingat antar sesi ----------
-const OPT_IDS = ["top", "effects", "layout", "captions", "quick", "cuts", "manual"];
+const OPT_IDS = ["top", "effects", "layout", "captions", "quick", "cuts", "manual", "hook"];
 function restoreOptions() {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem("klip-opts") || "{}"); } catch { /* data rusak: pakai bawaan */ }

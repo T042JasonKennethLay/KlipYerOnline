@@ -180,6 +180,26 @@ def render_vertical(src, out: Path, ass: Path | None = None,
     return out
 
 
+def duration(path: Path) -> float:
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                         capture_output=True, text=True, check=True).stdout
+    return float(out.strip() or 0)
+
+
+def join_hook(hook: Path, main: Path, out: Path, fade: float = 0.2) -> float:
+    """Hook pendek di depan clip utama, disambung kilatan putih (xfade) dan crossfade audio.
+    Return durasi akhir."""
+    hd = duration(hook)
+    fc = (f"[0:v]fps=30,settb=AVTB,setpts=PTS-STARTPTS[h];[1:v]fps=30,settb=AVTB,setpts=PTS-STARTPTS[m];"
+          f"[h][m]xfade=transition=fadewhite:duration={fade}:offset={max(hd - fade, 0.1):.3f},format=yuv420p[v];"
+          f"[0:a]aresample=48000[ha];[1:a]aresample=48000[ma];[ha][ma]acrossfade=d={fade}[a]")
+    cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(hook), "-i", str(main), "-filter_complex", fc,
+           "-map", "[v]", "-map", "[a]", *video_encoder(), "-r", "30",
+           "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(out)]
+    subprocess.run(cmd, check=True)
+    return hd + duration(main) - fade
+
+
 def main(argv: list[str]) -> None:
     if len(argv) < 3:
         print("usage: python -m src.render <src.mp4> <out.mp4> [captions.ass] [--canvas]")

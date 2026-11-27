@@ -377,6 +377,8 @@ struct PipelineOpts {
     captions: Option<String>,
     /// AI manual: fase 1 tulis prompt, fase 2 (answer terisi) pakai jawaban yang ditempel
     #[serde(default)]
+    hook: bool,
+    #[serde(default)]
     manual: bool,
     #[serde(default)]
     answer: Option<String>,
@@ -414,6 +416,9 @@ fn start_pipeline(app: AppHandle, state: State<'_, Option<Repo>>, jobs: State<'_
     }
     if let Some(c) = choice(opts.captions, &["karaoke", "pop", "standard", "none"], "caption")? {
         args.extend(["--captions".into(), c]);
+    }
+    if opts.hook {
+        args.push("--hook".into());
     }
     if opts.manual || opts.answer.is_some() {
         args.push("--manual".into());
