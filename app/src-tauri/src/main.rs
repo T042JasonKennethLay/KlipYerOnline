@@ -96,8 +96,8 @@ fn runs_ok(cmd: &str, arg: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Nama key di .env yang terisi (isinya tidak pernah dikirim ke UI).
-fn env_keys(root: &Path) -> Vec<String> {
+/// Pasangan KEY=VALUE yang terisi di .env (komentar dan baris kosong dilewati).
+fn env_pairs(root: &Path) -> Vec<(String, String)> {
     let text = fs::read_to_string(root.join(".env")).unwrap_or_default();
     text.lines()
         .filter_map(|l| {
@@ -106,9 +106,190 @@ fn env_keys(root: &Path) -> Vec<String> {
                 return None;
             }
             let (k, v) = l.split_once('=')?;
-            (!v.trim().trim_matches('"').is_empty()).then(|| k.trim().to_string())
+            let v = v.trim().trim_matches('"').trim_matches('\'');
+            (!v.is_empty()).then(|| (k.trim().to_string(), v.to_string()))
         })
         .collect()
+}
+
+/// Nama key di .env yang terisi (isinya tidak pernah dikirim ke UI).
+fn env_keys(root: &Path) -> Vec<String> {
+    env_pairs(root).into_iter().map(|(k, _)| k).collect()
+}
+
+// Key .env yang boleh diubah dari halaman Pengaturan. Dua yang pertama rahasia: nilainya tidak pernah dikirim balik.
+const ENV_SECRET: [&str; 2] = ["ANTHROPIC_API_KEY", "GEMINI_API_KEY"];
+const ENV_PLAIN: [&str; 3] = ["CLIP_LLM_MODEL", "GEMINI_MODEL", "WHISPER_MODEL"];
+
+fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let tmp = path.with_extension("part");
+    fs::write(&tmp, data).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+
+fn secrets(root: &Path) -> PathBuf {
+    root.join(".secrets")
+}
+
+/// Jalankan modul Python kecil (tanpa jendela), ambil stdout sebagai JSON.
+fn py_json(r: &Repo, args: &[&str]) -> Result<Value, String> {
+    let out = no_window(Command::new(&r.python).arg("-m").args(args).current_dir(&r.root).env("PYTHONUTF8", "1"))
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("Gagal menjalankan Python: {e}"))?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let v: Value = serde_json::from_str(text.trim()).map_err(|_| {
+        let err = String::from_utf8_lossy(&out.stderr);
+        format!("Jawaban Python tidak terbaca: {}", err.lines().last().unwrap_or("").trim())
+    })?;
+    if !out.status.success() {
+        return Err(v["error"].as_str().unwrap_or("Gagal").to_string());
+    }
+    Ok(v)
+}
+
+#[tauri::command]
+fn settings(state: State<'_, Option<Repo>>) -> Result<Value, String> {
+    let r = repo(&state)?;
+    let pairs = env_pairs(&r.root);
+    let get = |k: &str| pairs.iter().find(|(key, _)| key == k).map(|(_, v)| v.clone());
+    let mut env = serde_json::Map::new();
+    for k in ENV_SECRET {
+        env.insert(k.into(), json!(get(k).is_some()));
+    }
+    for k in ENV_PLAIN {
+        env.insert(k.into(), json!(get(k).unwrap_or_default()));
+    }
+    let s = secrets(&r.root);
+    Ok(json!({
+        "env": env,
+        "client_secret": s.join("client_secret.json").is_file(),
+        "youtube_token": s.join("youtube_token.json").is_file(),
+        "cookies": py_json(r, &["src.cookies", "--status"]).unwrap_or_else(|e| json!({"present": false, "error": e})),
+    }))
+}
+
+/// Ubah satu key di .env tanpa menyentuh baris lain. Nilai kosong = hapus key.
+#[tauri::command]
+fn set_env(state: State<'_, Option<Repo>>, key: String, value: String) -> Result<(), String> {
+    let r = repo(&state)?;
+    if !ENV_SECRET.contains(&key.as_str()) && !ENV_PLAIN.contains(&key.as_str()) {
+        return Err("Key tidak dikenal".into());
+    }
+    let value = value.trim();
+    if value.len() > 400 || value.chars().any(|c| c.is_control()) {
+        return Err("Nilai tidak valid".into());
+    }
+    let path = r.root.join(".env");
+    let text = fs::read_to_string(&path).unwrap_or_default();
+    write_atomic(&path, edit_env(&text, &key, value).as_bytes())
+}
+
+/// Ganti/tambah/hapus satu KEY di teks .env. Komentar dan key lain tidak disentuh.
+fn edit_env(text: &str, key: &str, value: &str) -> String {
+    let mut lines: Vec<String> = vec![];
+    let mut done = false;
+    for line in text.lines() {
+        let t = line.trim_start();
+        let is_key = !t.starts_with('#') && t.split_once('=').is_some_and(|(k, _)| k.trim() == key);
+        if is_key {
+            if !done && !value.is_empty() {
+                lines.push(format!("{key}={value}"));
+            }
+            done = true;
+        } else {
+            lines.push(line.to_string());
+        }
+    }
+    if !done && !value.is_empty() {
+        lines.push(format!("{key}={value}"));
+    }
+    lines.join("\n") + "\n"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::edit_env;
+
+    const BASE: &str = "# komentar\nANTHROPIC_API_KEY=\n# GEMINI_MODEL=x\nGEMINI_API_KEY=abc\n";
+
+    #[test]
+    fn replaces_only_the_key() {
+        let out = edit_env(BASE, "GEMINI_API_KEY", "new");
+        assert_eq!(out, "# komentar\nANTHROPIC_API_KEY=\n# GEMINI_MODEL=x\nGEMINI_API_KEY=new\n");
+    }
+
+    #[test]
+    fn appends_missing_key_and_keeps_comments() {
+        let out = edit_env(BASE, "GEMINI_MODEL", "gemini-3.5-flash");
+        assert!(out.contains("# GEMINI_MODEL=x\n"));
+        assert!(out.ends_with("GEMINI_MODEL=gemini-3.5-flash\n"));
+    }
+
+    #[test]
+    fn empty_value_removes_key() {
+        let out = edit_env(BASE, "GEMINI_API_KEY", "");
+        assert!(!out.contains("GEMINI_API_KEY"));
+        assert!(out.contains("# komentar"));
+    }
+
+    #[test]
+    fn works_on_empty_file() {
+        assert_eq!(edit_env("", "WHISPER_MODEL", "small"), "WHISPER_MODEL=small\n");
+    }
+}
+
+/// client_secret.json harus OAuth client tipe "Desktop app" (kunci "installed").
+#[tauri::command]
+fn save_client_secret(state: State<'_, Option<Repo>>, content: String) -> Result<(), String> {
+    let r = repo(&state)?;
+    if content.len() > 64 * 1024 {
+        return Err("File terlalu besar untuk client_secret.json".into());
+    }
+    let v: Value = serde_json::from_str(&content).map_err(|_| "Bukan file JSON".to_string())?;
+    if v.get("web").is_some() {
+        return Err("OAuth client ini tipe Web. Buat ulang dengan tipe Desktop app.".into());
+    }
+    let ok = v["installed"]["client_id"].is_string() && v["installed"]["client_secret"].is_string();
+    if !ok {
+        return Err("Bukan client_secret.json dari Google Cloud (tipe Desktop app).".into());
+    }
+    let s = secrets(&r.root);
+    write_atomic(&s.join("client_secret.json"), content.as_bytes())?;
+    let _ = fs::remove_file(s.join("youtube_token.json")); // token lama milik client lama
+    Ok(())
+}
+
+/// Diperiksa src.cookies (format, ada cookie youtube.com, belum kedaluwarsa) baru disimpan.
+#[tauri::command]
+fn save_cookies(state: State<'_, Option<Repo>>, content: String) -> Result<Value, String> {
+    let r = repo(&state)?;
+    if content.len() > 1024 * 1024 {
+        return Err("File terlalu besar (maksimal 1 MB).".into());
+    }
+    let tmp = secrets(&r.root).join("cookies.import.txt");
+    write_atomic(&tmp, content.as_bytes())?;
+    let res = py_json(r, &["src.cookies", &tmp.to_string_lossy()]);
+    let _ = fs::remove_file(&tmp);
+    res
+}
+
+#[tauri::command]
+fn forget(state: State<'_, Option<Repo>>, what: String) -> Result<(), String> {
+    let r = repo(&state)?;
+    let file = match what.as_str() {
+        "cookies" => "cookies.txt",
+        "youtube_token" => "youtube_token.json",
+        "client_secret" => "client_secret.json",
+        _ => return Err("Tidak dikenal".into()),
+    };
+    match fs::remove_file(secrets(&r.root).join(file)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+        _ => Ok(()),
+    }
 }
 
 #[tauri::command]
@@ -129,6 +310,7 @@ fn status(state: State<'_, Option<Repo>>, jobs: State<'_, Jobs>) -> Result<Value
         "python_ok": runs_ok(&r.python.to_string_lossy(), "--version"),
         "ffmpeg": runs_ok("ffmpeg", "-version"),
         "node": runs_ok("node", "--version"),
+        "gpu": runs_ok("nvidia-smi", "-L"),
         "llm": llm,
         "youtube": r.root.join(".secrets").join("client_secret.json").is_file(),
         "busy": jobs.0.lock().unwrap().clone(),
@@ -160,6 +342,7 @@ fn spawn_job(app: AppHandle, r: &Repo, jobs: &Jobs, kind: &str, label: String, a
     cmd.arg("-u")
         .args(&args)
         .current_dir(&r.root)
+        .envs(env_pairs(&r.root)) // isi .env terbaru, jadi perubahan di Pengaturan langsung berlaku
         .env("PYTHONIOENCODING", "utf-8")
         .env("PYTHONUTF8", "1")
         .stdin(Stdio::null())
@@ -340,7 +523,10 @@ fn main() {
         })
         .manage(repo)
         .manage(Jobs::default())
-        .invoke_handler(tauri::generate_handler![status, start_pipeline, start_upload, cancel, projects, open])
+        .invoke_handler(tauri::generate_handler![
+            status, start_pipeline, start_upload, cancel, projects, open,
+            settings, set_env, save_client_secret, save_cookies, forget
+        ])
         .run(tauri::generate_context!())
         .expect("gagal menjalankan KlipYerOnline");
 }

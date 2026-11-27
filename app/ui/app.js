@@ -228,8 +228,7 @@ async function loadProjects() {
 }
 
 function show(view) {
-  $("view-home").hidden = view !== "home";
-  $("view-project").hidden = view !== "project";
+  for (const v of ["home", "project", "settings"]) $(`view-${v}`).hidden = view !== v;
   window.scrollTo(0, 0);
 }
 
@@ -328,6 +327,110 @@ $("back").addEventListener("click", () => { state.current = null; show("home"); 
 $("home-btn").addEventListener("click", () => { state.current = null; show("home"); });
 $("refresh").addEventListener("click", loadProjects);
 
+// ---------- pengaturan ----------
+async function loadSettings() {
+  const s = await call("settings");
+  document.querySelectorAll(".state[data-key]").forEach((el) => {
+    const on = s.env[el.dataset.key];
+    el.textContent = on ? "· tersimpan" : "· belum diisi";
+    el.className = "state " + (on ? "on" : "off");
+  });
+  document.querySelectorAll("[data-env]").forEach((el) => (el.value = s.env[el.dataset.env] || ""));
+  $("yt-state").textContent = s.client_secret
+    ? (s.youtube_token ? "client_secret.json tersimpan · sudah login" : "client_secret.json tersimpan · login saat upload pertama")
+    : "Belum ada. Lihat README bagian Upload ke YouTube untuk membuatnya.";
+  $("yt-logout").disabled = !s.youtube_token;
+  const c = s.cookies || {};
+  $("ck-state").textContent = !c.present ? "Belum ada (tidak wajib)."
+    : c.error ? `Ada, tapi bermasalah: ${c.error}`
+    : `${c.count} cookie YouTube · ${c.logged_in ? "login" : "tanpa login"}${c.expires ? ` · berlaku sampai ${c.expires}` : ""}`;
+  $("ck-clear").disabled = !c.present;
+  renderSystem();
+}
+
+function renderSystem() {
+  const s = state.status;
+  if (!s) return;
+  const items = [
+    [s.python_ok ? (s.venv ? "ok" : "warn") : "bad", "Python",
+      s.python_ok ? (s.venv ? ".venv dipakai" : "Python sistem dipakai, belum ada .venv (py -3.12 -m venv .venv)") : "Tidak ditemukan"],
+    [s.ffmpeg ? "ok" : "bad", "ffmpeg", s.ffmpeg ? "Terpasang" : "Tidak ditemukan: winget install Gyan.FFmpeg, lalu buka ulang aplikasi"],
+    [s.node ? "ok" : "warn", "Node.js", s.node ? "Terpasang (dipakai yt-dlp untuk YouTube)" : "Tidak ada: YouTube bisa gagal tanpa JS runtime"],
+    [s.gpu ? "ok" : "warn", "GPU NVIDIA", s.gpu ? "Terdeteksi (transkrip dan render lebih cepat)" : "Tidak terdeteksi: transkrip pakai CPU, jauh lebih lambat"],
+  ];
+  $("sys-list").replaceChildren(...items.map(([lvl, name, msg]) => {
+    const li = document.createElement("li");
+    const dot = document.createElement("span");
+    dot.className = `dot ${lvl}`;
+    const b = document.createElement("strong");
+    b.textContent = name;
+    li.append(dot, b, document.createTextNode(` ${msg}`));
+    return li;
+  }));
+  $("sys-root").textContent = s.root;
+}
+
+async function openSettings() {
+  state.current = null;
+  show("settings");
+  await loadSettings();
+}
+
+document.querySelectorAll("[data-save]").forEach((btn) => btn.addEventListener("click", async () => {
+  const input = $(btn.dataset.input);
+  if (input.type === "password" && !input.value.trim()) return toast("Isi dulu key-nya", true);
+  await call("set_env", { key: btn.dataset.save, value: input.value });
+  if (input.type === "password") input.value = "";
+  toast("Tersimpan");
+  await Promise.all([loadSettings(), loadStatus()]);
+}));
+document.querySelectorAll("[data-clear]").forEach((btn) => btn.addEventListener("click", async () => {
+  await call("set_env", { key: btn.dataset.clear, value: "" });
+  toast("Dihapus");
+  await Promise.all([loadSettings(), loadStatus()]);
+}));
+
+async function importFile(input, cmd, okMsg) {
+  const file = input.files[0];
+  input.value = "";
+  if (!file) return;
+  const content = await file.text();
+  const res = await call(cmd, { content });
+  toast(okMsg(res));
+  await Promise.all([loadSettings(), loadStatus()]);
+}
+$("f-client").addEventListener("change", (e) => importFile(e.target, "save_client_secret", () => "client_secret.json tersimpan"));
+$("f-cookies").addEventListener("change", (e) => importFile(e.target, "save_cookies",
+  (r) => `cookies tersimpan (${r.count} cookie${r.expires ? `, sampai ${r.expires}` : ""})`));
+$("yt-logout").addEventListener("click", async () => { await call("forget", { what: "youtube_token" }); toast("Keluar dari akun YouTube"); loadSettings(); });
+$("ck-clear").addEventListener("click", async () => { await call("forget", { what: "cookies" }); toast("cookies dihapus"); loadSettings(); });
+$("sys-recheck").addEventListener("click", async () => { await loadStatus(); renderSystem(); toast("Sudah diperiksa"); });
+
+$("settings-btn").addEventListener("click", openSettings);
+$("chips").addEventListener("click", openSettings);
+window.addEventListener("open-settings", openSettings);
+document.querySelectorAll(".back-home").forEach((b) => b.addEventListener("click", () => show("home")));
+
+// ---------- opsi clip diingat antar sesi ----------
+const OPT_IDS = ["top", "effects", "layout", "captions", "quick", "cuts"];
+function restoreOptions() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem("klip-opts") || "{}"); } catch { /* data rusak: pakai bawaan */ }
+  for (const id of OPT_IDS) {
+    const el = $(id);
+    if (!(id in saved)) continue;
+    if (el.type === "checkbox") el.checked = !!saved[id];
+    else if (el.tagName !== "SELECT" || [...el.options].some((o) => o.value === saved[id])) el.value = saved[id];
+  }
+}
+function saveOptions() {
+  const o = {};
+  for (const id of OPT_IDS) o[id] = $(id).type === "checkbox" ? $(id).checked : $(id).value;
+  localStorage.setItem("klip-opts", JSON.stringify(o));
+}
+OPT_IDS.forEach((id) => $(id).addEventListener("change", saveOptions));
+
 // ---------- start ----------
+restoreOptions();
 loadStatus().catch(() => {});
 loadProjects().catch(() => {});

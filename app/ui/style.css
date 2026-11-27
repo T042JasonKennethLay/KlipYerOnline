@@ -192,6 +192,33 @@ main { max-width: 1180px; margin: 0 auto; padding: 0 28px 120px; }
 .c-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: auto; padding-top: 8px; }
 .uploaded { color: var(--accent); font-size: 12px; text-decoration: none; cursor: pointer; background: none; border: 0; padding: 0; }
 
+/* ---------- pengaturan ---------- */
+.top-right { display: flex; gap: 10px; align-items: center; }
+button.chips { background: none; border: 0; padding: 0; cursor: pointer; }
+.set-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 18px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
+.card h3 { margin: 0 0 6px; font-size: 16px; }
+.field { margin-top: 14px; }
+.field > label { display: block; font-weight: 600; font-size: 13px; margin-bottom: 6px; }
+.row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.row input, .row select {
+  flex: 1; min-width: 180px; padding: 7px 10px; border-radius: 8px;
+  background: var(--panel-2); border: 1px solid var(--line); outline: none;
+}
+.row input:focus, .row select:focus { border-color: var(--accent); }
+.small { font-size: 12px; }
+.state { font-weight: 500; font-size: 12px; margin-left: 6px; }
+.state.on { color: var(--accent); }
+.state.off { color: var(--muted); }
+.file-btn { display: inline-flex; align-items: center; }
+code { font: 12px Consolas, monospace; background: var(--panel-2); padding: 1px 5px; border-radius: 5px; }
+.sys-list { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 6px; }
+.sys-list li { display: flex; gap: 8px; align-items: baseline; }
+.sys-list .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; transform: translateY(-1px); }
+.sys-list .ok { background: var(--accent); }
+.sys-list .bad { background: var(--danger); }
+.sys-list .warn { background: #f2c94c; }
+
 /* ---------- log ---------- */
 .logs {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 6;
