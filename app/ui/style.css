@@ -102,6 +102,16 @@ main { max-width: 1180px; margin: 0 auto; padding: 0 28px 120px; }
 
 .error { color: var(--danger); margin: 12px 0 0; }
 
+.err-card {
+  max-width: 720px; margin: 0 auto 28px; padding: 16px 18px;
+  border-radius: var(--radius); background: #1f1416; border: 1px solid #5a2a2f;
+}
+.err-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.err-card p { margin: 6px 0 12px; color: #e8d2d4; }
+.err-actions { display: flex; gap: 8px; margin-bottom: 8px; }
+.err-card summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+.err-card pre { white-space: pre-wrap; word-break: break-word; font: 12px/1.4 Consolas, monospace; color: var(--muted); max-height: 160px; overflow: auto; }
+
 /* ---------- buttons ---------- */
 .btn {
   border: 1px solid var(--line); background: var(--panel-2);

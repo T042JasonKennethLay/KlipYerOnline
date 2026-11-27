@@ -63,6 +63,19 @@
         <p id="form-error" class="error" hidden></p>
       </div>
 
+      <div id="err-card" class="err-card" role="alert" hidden>
+        <div class="err-head">
+          <strong id="err-title"></strong>
+          <button id="err-close" class="btn ghost small" aria-label="Tutup">✕</button>
+        </div>
+        <p id="err-hint"></p>
+        <div class="err-actions">
+          <button id="err-settings" class="btn small" hidden>Buka Pengaturan</button>
+          <button id="err-log" class="btn ghost small">Lihat log</button>
+        </div>
+        <details><summary>Detail teknis</summary><pre id="err-tech"></pre></details>
+      </div>
+
       <div id="job" class="job" hidden>
         <img id="job-thumb" alt="">
         <div class="job-body">

@@ -219,7 +219,21 @@ def main() -> None:
     ap.add_argument("--upload", choices=["private", "unlisted", "public"],
                     help="langsung upload ke YouTube kamu dengan privasi ini (lihat src/upload.py)")
     args = ap.parse_args()
-    clips = run(args.url, args.top, args.pool, args.effects, args.quick, not args.no_cuts, args.layout, args.captions)
+    try:
+        clips = run(args.url, args.top, args.pool, args.effects, args.quick, not args.no_cuts, args.layout,
+                    args.captions)
+    except KeyboardInterrupt:
+        raise
+    except Exception as e:      # satu baris yang bisa dibaca aplikasi desktop, traceback tetap di stderr
+        import sys
+        import traceback
+
+        from src.errors import classify
+        traceback.print_exc()
+        err = classify(e)
+        log(f"gagal: {err.title}. {err.hint}")
+        print(err.line(), flush=True)
+        sys.exit(2)
     for c in clips:
         print(f"  {c['file']}  {c['duration']:.0f}s  {c['layout']:<6}  {c['link']}  {c['title']}")
         print(f"      {c['text'][:110]}")
