@@ -381,7 +381,7 @@ function clipCard(p, c, n) {
   if (c.llm_score != null) score.textContent = `${c.llm_score}/10`;
   else score.remove();
   el.querySelector(".c-title").textContent = c.title || `Clip ${n}`;
-  const layoutName = { cam: "facecam", canvas: "kanvas blur", center: "crop tengah" }[c.layout] || c.layout;
+  const layoutName = { cam: "facecam", canvas: "kanvas blur", center: "crop tengah", track: "ikuti wajah" }[c.layout] || c.layout;
   const meta = [dur(c.duration), layoutName, `sumber ${dur(c.start)}`];
   if (c.cut > 0.5) meta.push(`jump cut −${Math.round(c.cut)}s`);
   el.querySelector(".c-meta").textContent = meta.join(" · ");
