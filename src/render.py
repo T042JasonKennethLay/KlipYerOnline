@@ -39,16 +39,41 @@ def game_crop_x(src_w: int, src_h: int, cam_box: tuple[int, int, int, int]) -> i
     return max(0, min(x, src_w - gw)) // 2 * 2
 
 
+def canvas_filter(src: str, zoom: float = 1.0) -> str:
+    """Video 16:9 utuh di tengah kanvas 9:16, latarnya video yang sama di-blur dan digelapkan.
+    Blur dikerjakan di 270x480 lalu diperbesar: hasilnya mirip, jauh lebih ringan dari boxblur 1080p.
+    zoom > 1 memperbesar video depan (sisi kiri/kanan terpotong)."""
+    fg_w = int(W * max(1.0, min(zoom, 2.0))) // 2 * 2
+    crop = f",crop={W}:ih" if fg_w > W else ""
+    return (f"{src}split=2[bg][fg];"
+            f"[bg]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,"
+            f"boxblur=12:2,eq=brightness=-0.12:saturation=1.15,scale={W}:{H},setsar=1[bgb];"
+            f"[fg]scale={fg_w}:-2{crop},setsar=1[fgs];"
+            f"[bgb][fgs]overlay=(W-w)/2:(H-h)/2[stack]")
+
+
+def canvas_box(src_size: tuple[int, int] | None, zoom: float = 1.0) -> tuple[int, int]:
+    """(y atas, y bawah) video depan di kanvas, untuk menaruh judul dan caption di ruang kosong."""
+    sw, sh = src_size or (1920, 1080)
+    fg_w = W * max(1.0, min(zoom, 2.0))
+    fh = int(fg_w * sh / sw)
+    top = (H - fh) // 2
+    return top, top + fh
+
+
 def build_filter(ass: Path | None = None, cwd: Path | None = None,
                  cam_box: tuple[int, int, int, int] | None = None, src_size: tuple[int, int] | None = None,
-                 zoom: str = "", pre: str = "") -> str:
+                 zoom: str = "", pre: str = "", canvas: float | None = None) -> str:
     """zoom: potongan filter tambahan setelah layout dan sebelum caption (lihat src.fx.zoom_filter).
-    pre: filter yang dipasang langsung di video sumber, misal jump cut (select + setpts)."""
+    pre: filter yang dipasang langsung di video sumber, misal jump cut (select + setpts).
+    canvas: kalau diisi (faktor zoom video depan), pakai layout kanvas blur, bukan crop."""
     fc = ""
     src = "[0:v]"
     if pre:
         fc, src = f"[0:v]{pre}[v0];", "[v0]"
-    if cam_box and src_size:
+    if canvas:
+        fc += canvas_filter(src, canvas)
+    elif cam_box and src_size:
         x, y, w, h = cam_box
         gx = game_crop_x(*src_size, cam_box)
         fc += (f"{src}split=2[a][b];"
@@ -79,8 +104,9 @@ def video_size(src: Path) -> tuple[int, int]:
 def render_vertical(src, out: Path, ass: Path | None = None,
                     cam_box: tuple[int, int, int, int] | None = None,
                     start: float = 0.0, end: float | None = None, fx: dict | None = None,
-                    keep: list[tuple[float, float]] | None = None) -> Path:
+                    keep: list[tuple[float, float]] | None = None, canvas: float | None = None) -> Path:
     """src: file lokal (Path) atau StreamSource (link langsung, butuh start dan end).
+    canvas: faktor zoom video depan untuk layout kanvas blur (None = crop biasa / facecam).
 
     fx: {"punch": detik relatif atau None, "seed": int, "music": bool} untuk SFX, zoom, dan lagu.
         punch sudah dalam timeline setelah jump cut.
@@ -105,7 +131,8 @@ def render_vertical(src, out: Path, ass: Path | None = None,
         from src.cuts import select_expr
         expr = select_expr(keep)
         pre = f"select='{expr}',setpts=N/FRAME_RATE/TB"
-    fc = build_filter(ass.resolve() if ass else None, cwd, cam_box, size if cam_box else None, zoom, pre)
+    fc = build_filter(ass.resolve() if ass else None, cwd, cam_box, size if cam_box else None, zoom, pre,
+                      canvas=None if cam_box else canvas)
     if cut:
         fc += f";[{amap.rstrip('?')}]aselect='{expr}',asetpts=N/SR/TB[vcut]"
         amap = "[vcut]"
@@ -133,10 +160,11 @@ def render_vertical(src, out: Path, ass: Path | None = None,
 
 def main(argv: list[str]) -> None:
     if len(argv) < 3:
-        print("usage: python -m src.render <src.mp4> <out.mp4> [captions.ass]")
+        print("usage: python -m src.render <src.mp4> <out.mp4> [captions.ass] [--canvas]")
         sys.exit(1)
-    ass = Path(argv[3]) if len(argv) > 3 else None
-    out = render_vertical(Path(argv[1]), Path(argv[2]), ass)
+    rest = [a for a in argv[3:] if not a.startswith("--")]
+    ass = Path(rest[0]) if rest else None
+    out = render_vertical(Path(argv[1]), Path(argv[2]), ass, canvas=1.0 if "--canvas" in argv else None)
     print(f"saved : {out}")
 
 

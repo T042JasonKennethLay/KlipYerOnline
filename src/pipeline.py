@@ -28,6 +28,11 @@ from src.transcribe import transcribe_candidate
 MIN_WORDS_PER_SEC = 0.25         # kata/detik di sekitar puncak; di bawah ini = momen hening (butuh VLM, belum ada)
 CAPTION_Y = {"cam": 790, "center": 1180}
 TITLE_Y = {"cam": 60, "center": 260}
+# auto        : facecam kalau ketemu, kalau tidak crop tengah (perilaku lama)
+# auto-canvas : facecam kalau ketemu, kalau tidak kanvas blur (video 16:9 utuh, HUD game tetap terlihat)
+# canvas      : selalu kanvas blur      center: selalu crop tengah
+LAYOUTS = ("auto", "auto-canvas", "canvas", "center")
+CANVAS_ZOOM = 1.0
 STREAM_TRIES = 3
 
 
@@ -102,10 +107,20 @@ def facecam(meta: dict, src, s: float, cam_cache: dict):
     return cam_cache["box"]
 
 
+def text_positions(layout: str, src_size) -> tuple[int, int]:
+    """(y caption, y judul) untuk tiap layout. Kanvas: judul di atas video, caption di bawahnya."""
+    if layout == "canvas":
+        from src.render import canvas_box
+        top, bottom = canvas_box(src_size, CANVAS_ZOOM)
+        return min(bottom + 150, 1700), max(top - 230, 120)
+    return CAPTION_Y[layout], TITLE_Y[layout]
+
+
 def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effects: str = "all",
-                cuts: bool = True) -> dict:
+                cuts: bool = True, layout_pref: str = "auto") -> dict:
     """effects: "all" (SFX + zoom + lagu), "sfx" (tanpa lagu), atau "none".
-    cuts: jump cut di jeda dan bagian diam (src.cuts)."""
+    cuts: jump cut di jeda dan bagian diam (src.cuts).
+    layout_pref: salah satu LAYOUTS."""
     vid = meta["id"]
     s, e = plan["start"], plan["end"]
     out = out_dir(vid) / f"clip_{idx:02d}_{int(s)}.mp4"
@@ -116,17 +131,21 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
     new_dur = total(keep)
 
     def render(src, offset: float) -> None:
-        box = facecam(meta, src, s, cam_cache)
-        layout = "cam" if box else "center"
-        build_ass(remap_words(plan["words"], s, keep), s, s + new_dur, cap, pos=(540, CAPTION_Y[layout]),
-                  title=plan.get("title", ""), title_y=TITLE_Y[layout])
+        box = facecam(meta, src, s, cam_cache) if layout_pref.startswith("auto") else None
+        layout = "cam" if box else ("canvas" if layout_pref in ("canvas", "auto-canvas") else "center")
+        cam_cache["layout"] = layout
+        size = (src.width, src.height) if isinstance(src, StreamSource) else None
+        cap_y, title_y = text_positions(layout, size)
+        build_ass(remap_words(plan["words"], s, keep), s, s + new_dur, cap, pos=(540, cap_y),
+                  title=plan.get("title", ""), title_y=title_y)
+        canvas = CANVAS_ZOOM if layout == "canvas" else None
         fx = None if effects == "none" else {
             "punch": remap(punch - s, keep) if punch is not None else None,
             "seed": int(s), "music": effects == "all"}
         if isinstance(src, StreamSource):
-            render_vertical(src, out, cap, box, s, e, fx=fx, keep=keep)
+            render_vertical(src, out, cap, box, s, e, fx=fx, keep=keep, canvas=canvas)
         else:
-            render_vertical(src, out, cap, box, fx=fx, keep=keep)
+            render_vertical(src, out, cap, box, fx=fx, keep=keep, canvas=canvas)
 
     for attempt in range(STREAM_TRIES):
         try:
@@ -139,7 +158,7 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
         log("  fallback: download potongan dulu")
         render(download_section(meta["url"], vid, s, e, f"raw_{int(s * 100)}_{int(e * 100)}"), 0)
         how = "download"
-    layout = "cam" if cam_cache.get("box") else "center"
+    layout = cam_cache.get("layout", "center")
     return {"file": str(out.name), "start": s, "end": e, "duration": round(new_dur, 2),
             "cut": round(e - s - new_dur, 2), "score": plan["score"], "llm_score": plan.get("llm_score"),
             "layout": layout, "title": plan["title"], "punchline": plan["punchline"], "reason": plan["reason"],
@@ -147,7 +166,7 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
 
 
 def run(url: str, top: int = 3, pool: int | None = None, effects: str = "all",
-        quick: bool = False, cuts: bool = True) -> list[dict]:
+        quick: bool = False, cuts: bool = True, layout: str = "auto") -> list[dict]:
     t0 = time.time()
     meta = load_or_fetch_metadata(url)
     log(f"{meta['title']} ({meta['channel']}, {fmt(meta['duration'])})")
@@ -157,7 +176,7 @@ def run(url: str, top: int = 3, pool: int | None = None, effects: str = "all",
     clips = []
     for i, p in enumerate(plans, 1):
         t = time.time()
-        clips.append(render_clip(meta, p, i, cam_cache, audio, effects, cuts))
+        clips.append(render_clip(meta, p, i, cam_cache, audio, effects, cuts, layout))
         log(f"render clip {i}/{len(plans)}: {fmt(p['start'])}-{fmt(p['end'])} "
             f"via {clips[-1]['source']} ({time.time() - t:.0f} s)")
     summary = out_dir(meta["id"]) / "clips.json"
@@ -191,10 +210,13 @@ def main() -> None:
     ap.add_argument("--quick", action="store_true",
                     help="hanya puncak sinyal, tanpa transkrip dan scan LLM seluruh video (lebih cepat)")
     ap.add_argument("--no-cuts", action="store_true", help="tanpa jump cut (jeda dan diam tidak dipotong)")
+    ap.add_argument("--layout", choices=LAYOUTS, default="auto",
+                    help="auto = facecam atau crop tengah (default), auto-canvas = facecam atau kanvas blur, "
+                         "canvas = selalu kanvas blur, center = selalu crop tengah")
     ap.add_argument("--upload", choices=["private", "unlisted", "public"],
                     help="langsung upload ke YouTube kamu dengan privasi ini (lihat src/upload.py)")
     args = ap.parse_args()
-    clips = run(args.url, args.top, args.pool, args.effects, args.quick, not args.no_cuts)
+    clips = run(args.url, args.top, args.pool, args.effects, args.quick, not args.no_cuts, args.layout)
     for c in clips:
         print(f"  {c['file']}  {c['duration']:.0f}s  {c['layout']:<6}  {c['link']}  {c['title']}")
         print(f"      {c['text'][:110]}")

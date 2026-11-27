@@ -188,6 +188,17 @@ struct PipelineOpts {
     effects: String,
     quick: bool,
     cuts: bool,
+    #[serde(default)]
+    layout: Option<String>,
+}
+
+/// Nilai pilihan dari UI dicocokkan ke daftar tetap sebelum jadi argumen CLI.
+fn choice(value: Option<String>, allowed: &[&str], what: &str) -> Result<Option<String>, String> {
+    match value.filter(|v| !v.is_empty()) {
+        None => Ok(None),
+        Some(v) if allowed.contains(&v.as_str()) => Ok(Some(v)),
+        Some(_) => Err(format!("Pilihan {what} tidak dikenal")),
+    }
 }
 
 #[tauri::command]
@@ -207,6 +218,9 @@ fn start_pipeline(app: AppHandle, state: State<'_, Option<Repo>>, jobs: State<'_
     }
     if !opts.cuts {
         args.push("--no-cuts".into());
+    }
+    if let Some(l) = choice(opts.layout, &["auto", "auto-canvas", "canvas", "center"], "layout")? {
+        args.extend(["--layout".into(), l]);
     }
     spawn_job(app, r, &jobs, "pipeline", url, args)
 }
