@@ -22,6 +22,7 @@ CODES = {
     "NETWORK": ("Koneksi internet bermasalah", "Cek koneksi lalu jalankan ulang. Hasil yang sudah ada tetap tersimpan.", True),
     "DISK_FULL": ("Disk penuh", "Kosongkan ruang disk (folder work/ bisa dihapus dengan aman), lalu jalankan ulang.", False),
     "FFMPEG_MISSING": ("ffmpeg tidak ditemukan", "Pasang ffmpeg (winget install Gyan.FFmpeg) lalu buka ulang aplikasi.", False),
+    "MANUAL_ANSWER": ("Jawaban AI belum bisa dipakai", "Periksa jawaban yang ditempel lalu coba lagi.", False),
     "UNKNOWN": ("Terjadi kesalahan", "Lihat log untuk detailnya, lalu jalankan ulang (hasil sebelumnya memakai cache).", True),
 }
 
@@ -42,9 +43,10 @@ PATTERNS = [
 
 
 class ClipError(Exception):
-    def __init__(self, code: str, technical: str = ""):
+    def __init__(self, code: str, technical: str = "", hint: str = ""):
         self.code = code if code in CODES else "UNKNOWN"
         self.title, self.hint, self.retryable = CODES[self.code]
+        self.hint = hint or self.hint
         self.technical = technical.strip()[-1500:]
         super().__init__(f"{self.title}: {self.hint}")
 

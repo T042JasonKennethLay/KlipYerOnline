@@ -61,11 +61,29 @@
           <label class="opt toggle" title="Hanya puncak sinyal, tanpa transkrip seluruh video. Lebih cepat, momen pelan bisa terlewat.">
             <input id="quick" type="checkbox"><span class="track"></span>Mode cepat
           </label>
+          <label class="opt toggle" title="Tanpa API key: aplikasi membuat prompt, kamu salin ke ChatGPT/Gemini lalu tempel jawabannya">
+            <input id="manual" type="checkbox"><span class="track"></span>AI manual
+          </label>
           <label class="opt toggle" title="Potong jeda dan bagian diam di dalam clip">
             <input id="cuts" type="checkbox" checked><span class="track"></span>Jump cut
           </label>
         </div>
         <p id="form-error" class="error" hidden></p>
+      </div>
+
+      <div id="manual-card" class="card manual-card" hidden>
+        <div class="err-head"><strong>Pilih momen dengan AI (tanpa API key)</strong>
+          <button id="mn-close" class="btn ghost small" aria-label="Tutup">✕</button></div>
+        <ol class="steps">
+          <li>Salin perintah ini. <button id="mn-copy" class="btn small">Salin perintah</button>
+            <span id="mn-count" class="muted small"></span></li>
+          <li>Buka chat AI, tempel, lalu kirim.
+            <button id="mn-gpt" class="btn ghost small">Buka ChatGPT</button>
+            <button id="mn-gemini" class="btn ghost small">Buka Gemini</button></li>
+          <li>Salin seluruh jawabannya dan tempel di sini.</li>
+        </ol>
+        <textarea id="mn-answer" rows="7" placeholder='{"clips": [ ... ]}' spellcheck="false"></textarea>
+        <div class="row" style="margin-top:10px"><button id="mn-go" class="btn primary small">Buat clip</button></div>
       </div>
 
       <div id="err-card" class="err-card" role="alert" hidden>

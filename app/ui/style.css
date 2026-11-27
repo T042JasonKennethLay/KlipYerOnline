@@ -112,6 +112,16 @@ main { max-width: 1180px; margin: 0 auto; padding: 0 28px 120px; }
 .err-card summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .err-card pre { white-space: pre-wrap; word-break: break-word; font: 12px/1.4 Consolas, monospace; color: var(--muted); max-height: 160px; overflow: auto; }
 
+.manual-card { max-width: 720px; margin: 0 auto 28px; }
+.steps { margin: 10px 0 12px; padding-left: 20px; display: grid; gap: 8px; }
+.steps li { line-height: 2; }
+.manual-card textarea {
+  width: 100%; padding: 10px; border-radius: 10px; resize: vertical;
+  background: var(--panel-2); border: 1px solid var(--line); outline: none;
+  font: 12px/1.5 Consolas, monospace;
+}
+.manual-card textarea:focus { border-color: var(--accent); }
+
 /* ---------- buttons ---------- */
 .btn {
   border: 1px solid var(--line); background: var(--panel-2);
