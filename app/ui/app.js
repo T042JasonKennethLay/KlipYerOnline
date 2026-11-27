@@ -71,6 +71,8 @@ const job = { stage: 0, pct: 0, durMin: 0 };
 
 function showJob(label, kind) {
   state.job = { label, kind };
+  state.lastError = null;
+  $("err-card").hidden = true;
   Object.assign(job, { stage: 0, pct: 2, durMin: 0 });
   $("job").hidden = false;
   $("job-title").textContent = kind === "upload" ? `Upload ke YouTube (${label.replace("upload ", "")})` : label;
@@ -135,7 +137,24 @@ function appendLog(line, err) {
   if (atBottom) pre.scrollTop = pre.scrollHeight;
 }
 
+// ---------- kartu error (baris KLIP_ERROR dari src/errors.py) ----------
+const SETTINGS_CODES = new Set(["YT_SIGNIN", "YT_FORBIDDEN"]);
+function showError(err) {
+  $("err-title").textContent = err.title || "Terjadi kesalahan";
+  $("err-hint").textContent = err.hint || "Lihat log untuk detailnya.";
+  $("err-tech").textContent = err.technical || "";
+  $("err-settings").hidden = !SETTINGS_CODES.has(err.code);
+  $("err-card").hidden = false;
+}
+$("err-close").addEventListener("click", () => ($("err-card").hidden = true));
+$("err-log").addEventListener("click", () => $("logs").classList.remove("collapsed"));
+$("err-settings").addEventListener("click", () => window.dispatchEvent(new Event("open-settings")));
+
 listen("job-log", ({ payload }) => {
+  if (payload.line.startsWith("KLIP_ERROR ")) {
+    try { state.lastError = JSON.parse(payload.line.slice(11)); } catch { /* baris rusak: abaikan */ }
+    return;
+  }
   appendLog(payload.line, payload.err);
   if (!payload.err || !/^\s*\d+%\|/.test(payload.line)) $("job-last").textContent = payload.line;
   if (payload.kind === "pipeline") trackProgress(payload.line);
@@ -148,8 +167,16 @@ listen("job-done", async ({ payload }) => {
   $("job").hidden = true;
   setBusy(false);
   appendLog(`--- selesai (kode ${payload.code ?? "dibatalkan"}) ---`, !ok);
-  toast(ok ? (wasUpload ? "Upload selesai" : "Clip siap!") : "Job berhenti. Lihat log untuk detailnya.", !ok);
-  if (!ok) $("logs").classList.remove("collapsed");
+  if (ok) {
+    toast(wasUpload ? "Upload selesai" : "Clip siap!");
+  } else if (state.lastError) {
+    showError(state.lastError);
+    show("home");
+  } else {
+    toast(payload.code == null ? "Job dibatalkan" : "Job berhenti. Lihat log untuk detailnya.", true);
+    if (payload.code != null) $("logs").classList.remove("collapsed");
+  }
+  state.lastError = null;
   await loadProjects();
   if (ok && !wasUpload && state.projects[0]) openProject(state.projects[0].id);
   else if (state.current) openProject(state.current.id);
