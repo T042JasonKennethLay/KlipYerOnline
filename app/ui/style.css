@@ -229,6 +229,19 @@ main { max-width: 1180px; margin: 0 auto; padding: 0 28px 120px; }
 .pt:hover, .tr-row:hover { background: var(--panel); }
 .tr-row mark, .pt mark { background: #5b6b1c; color: inherit; border-radius: 3px; }
 
+/* ---------- editor clip ---------- */
+.overlay {
+  position: fixed; inset: 0; z-index: 8; display: grid; place-items: center; padding: 24px;
+  background: rgba(0, 0, 0, .6);
+}
+.edit-card { width: min(720px, 100%); max-height: calc(100vh - 48px); overflow: auto; }
+.edit-card textarea {
+  width: 100%; padding: 10px; border-radius: 10px; resize: vertical;
+  background: var(--panel-2); border: 1px solid var(--line); outline: none;
+  font: 13px/1.7 Consolas, monospace; white-space: pre; overflow-x: auto;
+}
+.edit-card textarea:focus { border-color: var(--accent); }
+
 /* ---------- pengaturan ---------- */
 .top-right { display: flex; gap: 10px; align-items: center; }
 button.chips { background: none; border: 0; padding: 0; cursor: pointer; }

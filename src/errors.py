@@ -23,6 +23,7 @@ CODES = {
     "DISK_FULL": ("Disk penuh", "Kosongkan ruang disk (folder work/ bisa dihapus dengan aman), lalu jalankan ulang.", False),
     "FFMPEG_MISSING": ("ffmpeg tidak ditemukan", "Pasang ffmpeg (winget install Gyan.FFmpeg) lalu buka ulang aplikasi.", False),
     "MANUAL_ANSWER": ("Jawaban AI belum bisa dipakai", "Periksa jawaban yang ditempel lalu coba lagi.", False),
+    "EDIT_INVALID": ("Hasil edit belum bisa dipakai", "Periksa teks caption lalu coba lagi.", False),
     "UNKNOWN": ("Terjadi kesalahan", "Lihat log untuk detailnya, lalu jalankan ulang (hasil sebelumnya memakai cache).", True),
 }
 

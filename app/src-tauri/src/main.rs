@@ -521,6 +521,40 @@ fn project_doc(state: State<'_, Option<Repo>>, video_id: String, which: String) 
     }
 }
 
+/// Baris caption, judul, dan gaya caption saat ini untuk editor clip.
+#[tauri::command]
+fn clip_lines(state: State<'_, Option<Repo>>, video_id: String, n: u32) -> Result<Value, String> {
+    let r = repo(&state)?;
+    if !valid_id(&video_id) {
+        return Err("ID video tidak valid".into());
+    }
+    py_json(r, &["src.rerender", &video_id, &n.to_string(), "--lines"])
+}
+
+/// Render ulang satu clip dengan hasil edit (judul, gaya caption, baris caption).
+#[tauri::command]
+fn start_rerender(app: AppHandle, state: State<'_, Option<Repo>>, jobs: State<'_, Jobs>, video_id: String, n: u32,
+                  edit: Value) -> Result<(), String> {
+    let r = repo(&state)?;
+    if !valid_id(&video_id) || n == 0 {
+        return Err("Clip tidak valid".into());
+    }
+    if let Some(c) = edit.get("captions").and_then(Value::as_str) {
+        if !["karaoke", "pop", "standard", "none"].contains(&c) {
+            return Err("Gaya caption tidak dikenal".into());
+        }
+    }
+    let text = serde_json::to_string(&edit).map_err(|e| e.to_string())?;
+    if text.len() > 512 * 1024 {
+        return Err("Hasil edit terlalu besar".into());
+    }
+    let path = r.root.join("work").join("_edit.json");
+    write_atomic(&path, text.as_bytes())?;
+    let args = vec!["-m".into(), "src.rerender".into(), video_id.clone(), n.to_string(), "--edit".into(),
+                    path.to_string_lossy().into_owned()];
+    spawn_job(app, r, &jobs, "rerender", format!("edit {video_id} #{n}"), args)
+}
+
 /// Prompt AI manual (out/<id>/manual_prompt.txt) untuk disalin ke ChatGPT/Gemini.
 #[tauri::command]
 fn manual_prompt(state: State<'_, Option<Repo>>, video_id: String) -> Result<String, String> {
@@ -575,7 +609,8 @@ fn main() {
         .manage(Jobs::default())
         .invoke_handler(tauri::generate_handler![
             status, start_pipeline, start_upload, cancel, projects, open,
-            settings, set_env, save_client_secret, save_cookies, forget, project_doc, manual_prompt
+            settings, set_env, save_client_secret, save_cookies, forget, project_doc, manual_prompt,
+            clip_lines, start_rerender
         ])
         .run(tauri::generate_context!())
         .expect("gagal menjalankan KlipYerOnline");

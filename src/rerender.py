@@ -1,0 +1,133 @@
+"""Edit satu clip lalu render ulang hanya clip itu: judul, gaya caption, dan teks caption.
+
+Teks caption diedit per baris (potongan kalimat, lihat `lines`). Timestamp tetap dari whisper:
+kalau jumlah kata satu baris tidak berubah, waktunya dipakai 1:1; kalau berubah, waktu dibagi rata di
+dalam rentang baris itu. Jadi salah ketik bisa dibetulkan tanpa merusak sinkronisasi.
+
+    python -m src.rerender <video_id> <nomor clip> --edit edit.json
+    python -m src.rerender <video_id> <nomor clip> --lines      # cetak baris caption saat ini (JSON)
+
+edit.json: {"title": "...", "captions": "karaoke|pop|standard|none", "lines": ["baris 1", ...]}
+Semua kunci opsional. Clip lama dihapus setelah clip baru jadi; catatan upload YouTube tetap disimpan.
+"""
+import json
+import sys
+import warnings
+
+from src.paths import out_dir, work_dir
+
+LINE_GAP = 0.6       # jeda lebih dari ini = baris baru
+LINE_WORDS = 8
+
+
+def lines(words: list[dict]) -> list[list[dict]]:
+    """Potong kata jadi baris: putus di jeda, tanda baca akhir, atau kalau sudah 8 kata."""
+    out, cur = [], []
+    for w in words:
+        if cur and (len(cur) >= LINE_WORDS or w["start"] - cur[-1]["end"] > LINE_GAP):
+            out.append(cur)
+            cur = []
+        cur.append(w)
+        if w["word"].strip()[-1:] in ".?!":
+            out.append(cur)
+            cur = []
+    if cur:
+        out.append(cur)
+    return out
+
+
+def line_texts(words: list[dict]) -> list[str]:
+    return [" ".join(w["word"].strip() for w in ln) for ln in lines(words)]
+
+
+def apply_lines(words: list[dict], texts: list[str]) -> list[dict]:
+    """Ganti teks per baris dengan teks hasil edit. Jumlah baris harus sama dengan aslinya.
+    Baris yang dikosongkan = kata-katanya dihapus dari caption."""
+    orig = lines(words)
+    if len(texts) != len(orig):
+        raise ValueError(f"Jumlah baris berubah ({len(texts)} dari {len(orig)}). "
+                         "Edit isi baris saja, jangan tambah atau hapus baris.")
+    out = []
+    for ln, text in zip(orig, texts):
+        new = text.split()
+        if not new:
+            continue
+        if len(new) == len(ln):
+            out += [{**w, "word": " " + n} for w, n in zip(ln, new)]
+            continue
+        a, b = ln[0]["start"], ln[-1]["end"]
+        step = (b - a) / len(new)
+        out += [{"word": " " + n, "start": round(a + i * step, 3), "end": round(a + (i + 1) * step, 3)}
+                for i, n in enumerate(new)]
+    return out
+
+
+def load(video_id: str):
+    path = out_dir(video_id) / "clips.json"
+    if not path.exists():
+        raise SystemExit(f"Belum ada {path}")
+    return path, json.loads(path.read_text(encoding="utf-8"))
+
+
+def rerender(video_id: str, n: int, edit: dict, log=print) -> dict:
+    from src.ingest import download_audio
+    from src.pipeline import render_clip
+
+    path, info = load(video_id)
+    if not 1 <= n <= len(info["clips"]):
+        raise SystemExit(f"Clip nomor {n} tidak ada (ada {len(info['clips'])}).")
+    old = info["clips"][n - 1]
+    ed = old.get("edit")
+    if not ed:
+        raise SystemExit("Clip ini dibuat sebelum fitur edit ada. Jalankan ulang pipeline untuk video ini dulu.")
+    meta = json.loads((work_dir(video_id) / "meta.json").read_text(encoding="utf-8"))
+    words = apply_lines(ed["words"], edit["lines"]) if edit.get("lines") is not None else ed["words"]
+    title = edit.get("title", old["title"])
+    captions = edit.get("captions") or ed["captions"]
+    plan = {"start": old["start"], "end": old["end"], "words": words, "punchline": old["punchline"],
+            "title": title, "note": edit.get("note", old.get("note", "")), "score": old["score"],
+            "llm_score": old.get("llm_score"), "reason": old["reason"],
+            "text": " ".join(w["word"].strip() for w in words)}
+    version = int(old.get("version", 1)) + 1
+    log(f"render ulang clip {n} (versi {version})")
+    audio = download_audio(meta["url"], video_id)
+    new = render_clip(meta, plan, n, {}, audio, ed["effects"], ed["cuts"], ed["layout"], captions,
+                      ed["hook"], version=version)
+    for k in ("youtube_id", "youtube_privacy"):
+        if old.get(k):
+            new[k] = old[k]
+    info["clips"][n - 1] = new
+    path.write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
+    if old["file"] != new["file"]:
+        (out_dir(video_id) / old["file"]).unlink(missing_ok=True)
+    log(f"selesai: {new['file']}")
+    return new
+
+
+def main(argv: list[str]) -> None:
+    warnings.filterwarnings("ignore")
+    if len(argv) < 3:
+        print(__doc__)
+        sys.exit(1)
+    vid, n = argv[1], int(argv[2])
+    if "--lines" in argv:
+        _, info = load(vid)
+        clip = info["clips"][n - 1]
+        words = (clip.get("edit") or {}).get("words")
+        print(json.dumps({"lines": line_texts(words) if words else None, "title": clip["title"],
+                          "captions": (clip.get("edit") or {}).get("captions")}, ensure_ascii=False))
+        return
+    edit = {}
+    if "--edit" in argv:
+        from pathlib import Path
+        edit = json.loads(Path(argv[argv.index("--edit") + 1]).read_text(encoding="utf-8"))
+    try:
+        rerender(vid, n, edit)
+    except ValueError as e:      # jumlah baris berubah dll: pesan untuk aplikasi
+        from src.errors import ClipError
+        print(ClipError("EDIT_INVALID", str(e), hint=str(e)).line(), flush=True)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main(sys.argv)

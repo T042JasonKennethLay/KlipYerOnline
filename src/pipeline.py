@@ -197,14 +197,15 @@ def follow_face(src, s: float, e: float, keep) -> list[tuple[float, float]] | No
 
 def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effects: str = "all",
                 cuts: bool = True, layout_pref: str = "auto", captions: str = "karaoke",
-                hook: bool = False) -> dict:
+                hook: bool = False, version: int = 1) -> dict:
     """effects: "all" (SFX + zoom + lagu), "sfx" (tanpa lagu), atau "none".
     cuts: jump cut di jeda dan bagian diam (src.cuts).
     layout_pref: salah satu LAYOUTS. captions: gaya caption (src.captions.STYLES).
-    hook: momen punchline diputar duluan (3-4 s) sebelum clip, disambung kilatan putih."""
+    hook: momen punchline diputar duluan (3-4 s) sebelum clip, disambung kilatan putih.
+    version: > 1 untuk render ulang hasil edit (nama file baru, supaya pemutar tidak memakai cache lama)."""
     vid = meta["id"]
     s, e = plan["start"], plan["end"]
-    out = out_dir(vid) / f"clip_{idx:02d}_{int(s)}.mp4"
+    out = out_dir(vid) / (f"clip_{idx:02d}_{int(s)}.mp4" if version == 1 else f"clip_{idx:02d}_{int(s)}_v{version}.mp4")
     cap = work_dir(vid) / f"cap_{int(s * 100)}.ass"
     punch = plan.get("punchline")
     punch = punch if punch is not None and s <= punch <= e else None
@@ -271,7 +272,11 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
             "cut": round(e - s - new_dur, 2), "score": plan["score"], "llm_score": plan.get("llm_score"),
             "layout": layout, "title": plan["title"], "punchline": plan["punchline"], "reason": plan["reason"],
             "source": how, "link": f"https://youtu.be/{vid}?t={int(s)}", "text": plan["text"],
-            "note": plan.get("note", "")}
+            "note": plan.get("note", ""), "version": version,
+            # semua yang dibutuhkan src.rerender untuk membuat ulang clip ini setelah diedit
+            "edit": {"words": [{"word": w["word"], "start": round(w["start"], 3), "end": round(w["end"], 3)}
+                               for w in plan["words"]],
+                     "effects": effects, "cuts": cuts, "layout": layout_pref, "captions": captions, "hook": hook}}
 
 
 def run(url: str, top: int = 3, pool: int | None = None, effects: str = "all",
