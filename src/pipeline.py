@@ -13,7 +13,7 @@ import time
 import warnings
 
 from src.boundaries import words_in
-from src.captions import build_ass
+from src.captions import STYLES as CAPTION_STYLES, build_ass
 from src.cuts import plan_keep, remap, remap_words, total
 from src.ingest import (StreamSource, download_audio, download_section, grab_probe, load_or_fetch_metadata,
                         stream_source)
@@ -117,10 +117,10 @@ def text_positions(layout: str, src_size) -> tuple[int, int]:
 
 
 def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effects: str = "all",
-                cuts: bool = True, layout_pref: str = "auto") -> dict:
+                cuts: bool = True, layout_pref: str = "auto", captions: str = "karaoke") -> dict:
     """effects: "all" (SFX + zoom + lagu), "sfx" (tanpa lagu), atau "none".
     cuts: jump cut di jeda dan bagian diam (src.cuts).
-    layout_pref: salah satu LAYOUTS."""
+    layout_pref: salah satu LAYOUTS. captions: gaya caption (src.captions.STYLES)."""
     vid = meta["id"]
     s, e = plan["start"], plan["end"]
     out = out_dir(vid) / f"clip_{idx:02d}_{int(s)}.mp4"
@@ -137,7 +137,7 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
         size = (src.width, src.height) if isinstance(src, StreamSource) else None
         cap_y, title_y = text_positions(layout, size)
         build_ass(remap_words(plan["words"], s, keep), s, s + new_dur, cap, pos=(540, cap_y),
-                  title=plan.get("title", ""), title_y=title_y)
+                  title=plan.get("title", ""), title_y=title_y, style=captions)
         canvas = CANVAS_ZOOM if layout == "canvas" else None
         fx = None if effects == "none" else {
             "punch": remap(punch - s, keep) if punch is not None else None,
@@ -166,7 +166,7 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
 
 
 def run(url: str, top: int = 3, pool: int | None = None, effects: str = "all",
-        quick: bool = False, cuts: bool = True, layout: str = "auto") -> list[dict]:
+        quick: bool = False, cuts: bool = True, layout: str = "auto", captions: str = "karaoke") -> list[dict]:
     t0 = time.time()
     meta = load_or_fetch_metadata(url)
     log(f"{meta['title']} ({meta['channel']}, {fmt(meta['duration'])})")
@@ -176,7 +176,7 @@ def run(url: str, top: int = 3, pool: int | None = None, effects: str = "all",
     clips = []
     for i, p in enumerate(plans, 1):
         t = time.time()
-        clips.append(render_clip(meta, p, i, cam_cache, audio, effects, cuts, layout))
+        clips.append(render_clip(meta, p, i, cam_cache, audio, effects, cuts, layout, captions))
         log(f"render clip {i}/{len(plans)}: {fmt(p['start'])}-{fmt(p['end'])} "
             f"via {clips[-1]['source']} ({time.time() - t:.0f} s)")
     summary = out_dir(meta["id"]) / "clips.json"
@@ -213,10 +213,13 @@ def main() -> None:
     ap.add_argument("--layout", choices=LAYOUTS, default="auto",
                     help="auto = facecam atau crop tengah (default), auto-canvas = facecam atau kanvas blur, "
                          "canvas = selalu kanvas blur, center = selalu crop tengah")
+    ap.add_argument("--captions", choices=CAPTION_STYLES, default="karaoke",
+                    help="karaoke = 3 kata, kata aktif kuning (default), pop = satu kata besar, "
+                         "standard = kalimat pendek putih, none = tanpa caption")
     ap.add_argument("--upload", choices=["private", "unlisted", "public"],
                     help="langsung upload ke YouTube kamu dengan privasi ini (lihat src/upload.py)")
     args = ap.parse_args()
-    clips = run(args.url, args.top, args.pool, args.effects, args.quick, not args.no_cuts, args.layout)
+    clips = run(args.url, args.top, args.pool, args.effects, args.quick, not args.no_cuts, args.layout, args.captions)
     for c in clips:
         print(f"  {c['file']}  {c['duration']:.0f}s  {c['layout']:<6}  {c['link']}  {c['title']}")
         print(f"      {c['text'][:110]}")
