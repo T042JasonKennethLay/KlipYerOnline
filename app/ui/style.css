@@ -192,6 +192,33 @@ main { max-width: 1180px; margin: 0 auto; padding: 0 28px 120px; }
 .c-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: auto; padding-top: 8px; }
 .uploaded { color: var(--accent); font-size: 12px; text-decoration: none; cursor: pointer; background: none; border: 0; padding: 0; }
 
+/* ---------- tab project ---------- */
+.tabs { display: flex; gap: 4px; align-items: center; margin-bottom: 18px; border-bottom: 1px solid var(--line); }
+.tab {
+  background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 14px;
+  cursor: pointer; color: var(--muted); font-weight: 600; margin-bottom: -1px;
+}
+.tab.active { color: var(--text); border-bottom-color: var(--accent); }
+.doc-search {
+  margin-left: auto; width: 240px; padding: 6px 10px; border-radius: 8px;
+  background: var(--panel); border: 1px solid var(--line); outline: none;
+}
+.doc-search:focus { border-color: var(--accent); }
+.doc { max-width: 900px; }
+.overview { color: #d6d6e0; font-size: 15px; margin: 0 0 18px; }
+.chapter { margin-bottom: 18px; }
+.chapter h4 { margin: 0 0 4px; font-size: 15px; display: flex; gap: 10px; align-items: baseline; }
+.chapter .ch-sum { margin: 0 0 6px; color: var(--muted); }
+.chapter .has-clip { font-size: 11px; color: var(--accent-ink); background: var(--accent); padding: 1px 7px; border-radius: 6px; }
+.ts {
+  font: 12px/1.6 Consolas, monospace; color: var(--accent); background: none; border: 0; padding: 0 2px;
+  cursor: pointer; flex: none; min-width: 52px; text-align: left;
+}
+.ts:hover { text-decoration: underline; }
+.pt, .tr-row { display: flex; gap: 10px; padding: 3px 6px; border-radius: 6px; }
+.pt:hover, .tr-row:hover { background: var(--panel); }
+.tr-row mark, .pt mark { background: #5b6b1c; color: inherit; border-radius: 3px; }
+
 /* ---------- pengaturan ---------- */
 .top-right { display: flex; gap: 10px; align-items: center; }
 button.chips { background: none; border: 0; padding: 0; cursor: pointer; }

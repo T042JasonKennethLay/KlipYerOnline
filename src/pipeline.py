@@ -23,6 +23,8 @@ from src.refine import providers, refine, retitle
 from src.render import render_vertical
 from src.scan import build_candidates, scan, transcribe_full
 from src.score import find_candidates
+from src.summary import context_for, load_summary
+from src.summary import publish as publish_summary
 from src.transcribe import transcribe_candidate
 
 MIN_WORDS_PER_SEC = 0.25         # kata/detik di sekitar puncak; di bawah ini = momen hening (butuh VLM, belum ada)
@@ -66,9 +68,13 @@ def scan_candidates(meta: dict, audio, pool: int) -> list[dict]:
     segs = transcribe_full(meta["id"], audio, meta["duration"], log)
     peaks = find_candidates(meta, k=min(pool, 30))
     moments = scan(meta, segs, [p["t"] for p in peaks], log)
+    publish_summary(meta["id"], segs)
     if not moments:
         return []
     cands = build_candidates(segs, moments, peaks, max_cands=max(30, pool))
+    summary = load_summary(meta["id"])
+    for c in cands:     # bab tempat kandidat berada: refine menilai apakah clip bisa berdiri sendiri
+        c["context"] = context_for(summary, c["t"])
     n_scan = sum(c["src"] == "scan" for c in cands)
     log(f"{len(cands)} kandidat ({n_scan} dari scan LLM, {len(cands) - n_scan} dari sinyal)")
     return cands
@@ -137,7 +143,8 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
         size = (src.width, src.height) if isinstance(src, StreamSource) else None
         cap_y, title_y = text_positions(layout, size)
         build_ass(remap_words(plan["words"], s, keep), s, s + new_dur, cap, pos=(540, cap_y),
-                  title=plan.get("title", ""), title_y=title_y, style=captions)
+                  title=plan.get("title", ""), title_y=title_y, style=captions, note=plan.get("note", ""),
+                  note_y=650 if layout == "cam" else None)     # cam: tepat di bawah panel kamera, tidak menutupi wajah
         canvas = CANVAS_ZOOM if layout == "canvas" else None
         fx = None if effects == "none" else {
             "punch": remap(punch - s, keep) if punch is not None else None,
@@ -162,7 +169,8 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
     return {"file": str(out.name), "start": s, "end": e, "duration": round(new_dur, 2),
             "cut": round(e - s - new_dur, 2), "score": plan["score"], "llm_score": plan.get("llm_score"),
             "layout": layout, "title": plan["title"], "punchline": plan["punchline"], "reason": plan["reason"],
-            "source": how, "link": f"https://youtu.be/{vid}?t={int(s)}", "text": plan["text"]}
+            "source": how, "link": f"https://youtu.be/{vid}?t={int(s)}", "text": plan["text"],
+            "note": plan.get("note", "")}
 
 
 def run(url: str, top: int = 3, pool: int | None = None, effects: str = "all",

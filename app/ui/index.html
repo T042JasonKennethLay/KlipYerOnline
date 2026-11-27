@@ -118,7 +118,20 @@
           <button id="upload-all" class="btn primary small">Upload semua</button>
         </div>
       </div>
-      <div id="clips" class="clips"></div>
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="clips" role="tab">Clip</button>
+        <button class="tab" data-tab="summary" role="tab">Ringkasan</button>
+        <button class="tab" data-tab="transcript" role="tab">Transkrip</button>
+        <input id="doc-search" class="doc-search" type="search" placeholder="Cari…" hidden>
+      </div>
+      <div id="clips" class="clips tab-panel" data-panel="clips"></div>
+      <div class="tab-panel doc" data-panel="summary" hidden>
+        <p id="sum-overview" class="overview"></p>
+        <div id="sum-chapters"></div>
+      </div>
+      <div class="tab-panel doc" data-panel="transcript" hidden>
+        <div id="tr-rows" class="tr-rows"></div>
+      </div>
     </section>
     <!-- Pengaturan: .env, .secrets/, dan pemeriksaan tools -->
     <section id="view-settings" hidden>

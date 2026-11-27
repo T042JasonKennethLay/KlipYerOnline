@@ -41,7 +41,13 @@ anything that needs earlier context.
 For each moment give start (the setup line that hooks the viewer), end (right after the payoff and
 reaction), score 0 to 10 (how likely a stranger watches to the end), and a short reason. Moments
 are usually 10 to 45 seconds. Return fewer moments if the section is weak; return none if nothing
-is good. Use only times that appear in the transcript."""
+is good. Use only times that appear in the transcript.
+
+Also outline the section as chapters, like a table of contents a viewer could skim: start a new
+chapter whenever the topic or activity changes (usually every 3 to 15 minutes). Each chapter has
+start (absolute second where it begins), a short title (2 to 6 words), a one sentence summary of
+what happens, and 2 to 6 points: {t, text}, each a short factual line about what happens at
+second t. Write the outline in the language spoken in the transcript. Describe, do not judge."""
 
 SCHEMA = {
     "type": "object",
@@ -59,9 +65,26 @@ SCHEMA = {
                 "required": ["start", "end", "score", "reason"],
                 "additionalProperties": False,
             },
-        }
+        },
+        "chapters": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "start": {"type": "number"},
+                    "title": {"type": "string"},
+                    "summary": {"type": "string"},
+                    "points": {"type": "array", "items": {
+                        "type": "object",
+                        "properties": {"t": {"type": "number"}, "text": {"type": "string"}},
+                        "required": ["t", "text"], "additionalProperties": False}},
+                },
+                "required": ["start", "title", "summary", "points"],
+                "additionalProperties": False,
+            },
+        },
     },
-    "required": ["moments"],
+    "required": ["moments", "chapters"],
     "additionalProperties": False,
 }
 
@@ -98,10 +121,13 @@ def sections(duration: float):
 
 
 def scan(meta: dict, segs: list[dict], hints: list[int], log=print) -> list[dict]:
-    """Return usulan momen [{"start", "end", "score", "reason"}] dari seluruh video."""
+    """Return usulan momen [{"start", "end", "score", "reason"}] dari seluruh video.
+    Bab per bagian (ringkasan ala daftar isi) disimpan ke work/<id>/summary.json lewat src.summary."""
+    from src.summary import save_summary
+
     vid = meta["id"]
     spike = loudness_spike(load_or_compute_loudness(download_audio(meta["url"], vid)))
-    found = []
+    found, chapters = [], []
     for a, b in sections(meta["duration"]):
         part = [s for s in segs if a <= s["start"] < b]
         if len(part) < 5:
@@ -113,13 +139,17 @@ def scan(meta: dict, segs: list[dict], hints: list[int], log=print) -> list[dict
                   + f"\n<transcript>\n{annotate(part, spike)}\n</transcript>\n\n"
                   f"Return at most {PER_SECTION} moments.")
         key = hashlib.sha1(prompt.encode()).hexdigest()[:10]
-        answer, name = ask_json(SYSTEM, prompt, SCHEMA, work_dir(vid) / f"scan_{int(a)}_{key}.json")
+        answer, name = ask_json(SYSTEM, prompt, SCHEMA, work_dir(vid) / f"scan_{int(a)}_{key}_v2.json")   # v2: jawaban berisi bab juga
         if answer is None:
             log(f"  scan {a // 60:.0f}-{b // 60:.0f} menit: LLM gagal, bagian ini dilewati")
             continue
         good = [m for m in answer["moments"] if a - 5 <= m["start"] < m["end"] <= b + 5]
         log(f"  scan {a // 60:.0f}-{b // 60:.0f} menit ({name}): {len(good)} momen")
         found += good
+        # bab yang mulai di area tumpang (awal bagian) sudah ditulis bagian sebelumnya
+        lo = a + OVERLAP if a > 0 else a
+        chapters += [c for c in answer.get("chapters", []) if lo <= c["start"] < b]
+    save_summary(meta, chapters, log)
     return found
 
 

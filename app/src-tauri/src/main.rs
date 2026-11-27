@@ -482,6 +482,24 @@ fn projects(state: State<'_, Option<Repo>>) -> Result<Vec<Value>, String> {
     Ok(out)
 }
 
+/// out/<id>/summary.json atau transcript.json untuk tab Ringkasan/Transkrip. null kalau belum ada.
+#[tauri::command]
+fn project_doc(state: State<'_, Option<Repo>>, video_id: String, which: String) -> Result<Value, String> {
+    let r = repo(&state)?;
+    if !valid_id(&video_id) {
+        return Err("ID video tidak valid".into());
+    }
+    let file = match which.as_str() {
+        "summary" => "summary.json",
+        "transcript" => "transcript.json",
+        _ => return Err("Dokumen tidak dikenal".into()),
+    };
+    match fs::read_to_string(r.root.join("out").join(&video_id).join(file)) {
+        Ok(text) => serde_json::from_str(&text).map_err(|e| e.to_string()),
+        Err(_) => Ok(Value::Null),
+    }
+}
+
 /// Buka link YouTube di browser, atau folder/file hasil di Explorer. Hanya https dan isi out/.
 #[tauri::command]
 fn open(state: State<'_, Option<Repo>>, target: String) -> Result<(), String> {
@@ -525,7 +543,7 @@ fn main() {
         .manage(Jobs::default())
         .invoke_handler(tauri::generate_handler![
             status, start_pipeline, start_upload, cancel, projects, open,
-            settings, set_env, save_client_secret, save_cookies, forget
+            settings, set_env, save_client_secret, save_cookies, forget, project_doc
         ])
         .run(tauri::generate_context!())
         .expect("gagal menjalankan KlipYerOnline");
