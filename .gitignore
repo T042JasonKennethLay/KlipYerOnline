@@ -36,3 +36,8 @@ assets/sfx/*
 assets/music/*
 !assets/sfx/.gitkeep
 !assets/music/.gitkeep
+
+# aplikasi desktop Tauri (app/)
+app/node_modules/
+app/src-tauri/target/
+app/src-tauri/gen/
