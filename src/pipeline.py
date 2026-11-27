@@ -11,6 +11,7 @@ import json
 import subprocess
 import time
 import warnings
+from pathlib import Path
 
 from src.boundaries import words_in
 from src.captions import STYLES as CAPTION_STYLES, build_ass
@@ -19,7 +20,7 @@ from src.ingest import (StreamSource, download_audio, download_section, grab_pro
                         stream_source)
 from src.paths import out_dir, work_dir
 from src.reframe import preset_or_detect, track_face
-from src.refine import providers, refine, retitle
+from src.refine import manual_prompt, providers, refine, refine_manual, retitle
 from src.render import render_vertical, video_size
 from src.scan import build_candidates, scan, transcribe_full
 from src.score import find_candidates
@@ -81,21 +82,57 @@ def scan_candidates(meta: dict, audio, pool: int) -> list[dict]:
     return cands
 
 
-def plan_clips(meta: dict, top: int, pool: int | None = None, quick: bool = False) -> list[dict]:
-    """Kumpulkan kandidat (scan penuh kalau ada LLM, kalau tidak puncak sinyal), lalu refine."""
+class ManualPending(Exception):
+    """Mode manual fase 1 selesai: prompt sudah ditulis, menunggu jawaban yang ditempel."""
+    def __init__(self, prompt_path, n: int):
+        self.prompt_path, self.n = prompt_path, n
+        super().__init__(str(prompt_path))
+
+
+def manual_candidates(meta: dict, audio, pool: int, answer: str | None):
+    """Fase 1 (answer None): kandidat dari puncak sinyal, tulis prompt, lalu ManualPending.
+    Fase 2: pakai kandidat yang SAMA dengan prompt-nya, terapkan jawaban yang ditempel."""
+    store = work_dir(meta["id"]) / "manual_cands.json"
+    context = f"Video: {meta['title']} by {meta['channel']}"
+    if answer is None:
+        cands = peak_candidates(meta, audio, pool)
+        if not cands:
+            raise RuntimeError("tidak ada kandidat yang berisi omongan")
+        store.write_text(json.dumps(cands, ensure_ascii=False), encoding="utf-8")
+        path = out_dir(meta["id"]) / "manual_prompt.txt"
+        path.write_text(manual_prompt(cands, context), encoding="utf-8")
+        raise ManualPending(path, len(cands))
+    if not store.exists():
+        raise RuntimeError("prompt manual belum dibuat untuk video ini, jalankan --manual tanpa --answer dulu")
+    cands = json.loads(store.read_text(encoding="utf-8"))
+    try:
+        return refine_manual(meta["id"], cands, answer), cands
+    except ValueError as e:
+        from src.errors import ClipError
+        raise ClipError("MANUAL_ANSWER", str(e), hint=str(e)) from None
+
+
+def plan_clips(meta: dict, top: int, pool: int | None = None, quick: bool = False,
+               manual: bool = False, answer: str | None = None) -> list[dict]:
+    """Kumpulkan kandidat (scan penuh kalau ada LLM, kalau tidak puncak sinyal), lalu refine.
+    manual: tanpa API, prompt disalin ke chat AI lalu jawabannya (answer) ditempel."""
     audio = download_audio(meta["url"], meta["id"])
     pool = pool or top * 3
-    cands = [] if quick or not providers() else scan_candidates(meta, audio, pool)
-    if not cands:
-        cands = peak_candidates(meta, audio, pool)
-    clips, mode = refine(meta["id"], cands, context=f"Video: {meta['title']} by {meta['channel']}")
+    if manual:
+        clips, cands = manual_candidates(meta, audio, pool, answer)
+        mode = "manual"
+    else:
+        cands = [] if quick or not providers() else scan_candidates(meta, audio, pool)
+        if not cands:
+            cands = peak_candidates(meta, audio, pool)
+        clips, mode = refine(meta["id"], cands, context=f"Video: {meta['title']} by {meta['channel']}")
     log(f"refine ({mode}): {len(clips)} dari {len(cands)} kandidat layak")
     plans = []
     for c in clips[:top]:
         words = words_in(c["segments"], c["start"], c["end"])
         text = " ".join(w["word"] for w in words)
         plans.append({k: v for k, v in c.items() if k != "segments"} | {"words": words, "text": text})
-    if mode != "heuristik":
+    if mode not in ("heuristik", "manual"):
         plans = retitle(meta["id"], plans, context=f"Video: {meta['title']} by {meta['channel']}")
     for p in plans:
         log(f"  {fmt(p['start'])}-{fmt(p['end'])} ({p['end'] - p['start']:.0f}s) {p['title']!r} {p['reason']}")
@@ -199,11 +236,12 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
 
 
 def run(url: str, top: int = 3, pool: int | None = None, effects: str = "all",
-        quick: bool = False, cuts: bool = True, layout: str = "auto", captions: str = "karaoke") -> list[dict]:
+        quick: bool = False, cuts: bool = True, layout: str = "auto", captions: str = "karaoke",
+        manual: bool = False, answer: str | None = None) -> list[dict]:
     t0 = time.time()
     meta = load_or_fetch_metadata(url)
     log(f"{meta['title']} ({meta['channel']}, {fmt(meta['duration'])})")
-    plans = plan_clips(meta, top, pool, quick)
+    plans = plan_clips(meta, top, pool, quick, manual, answer)
     audio = download_audio(meta["url"], meta["id"])
     cam_cache: dict = {}
     clips = []
@@ -250,12 +288,21 @@ def main() -> None:
     ap.add_argument("--captions", choices=CAPTION_STYLES, default="karaoke",
                     help="karaoke = 3 kata, kata aktif kuning (default), pop = satu kata besar, "
                          "standard = kalimat pendek putih, none = tanpa caption")
+    ap.add_argument("--manual", action="store_true",
+                    help="tanpa API key: tulis prompt ke out/<id>/manual_prompt.txt untuk ChatGPT/Gemini, "
+                         "lalu jalankan ulang dengan --answer <file jawaban>")
+    ap.add_argument("--answer", help="file berisi jawaban AI yang ditempel (mode --manual fase 2)")
     ap.add_argument("--upload", choices=["private", "unlisted", "public"],
                     help="langsung upload ke YouTube kamu dengan privasi ini (lihat src/upload.py)")
     args = ap.parse_args()
     try:
+        answer = Path(args.answer).read_text(encoding="utf-8") if args.answer else None
         clips = run(args.url, args.top, args.pool, args.effects, args.quick, not args.no_cuts, args.layout,
-                    args.captions)
+                    args.captions, args.manual or answer is not None, answer)
+    except ManualPending as m:     # bukan error: aplikasi menampilkan prompt lalu menunggu jawaban
+        log(f"prompt manual siap ({m.n} kandidat): {m.prompt_path}")
+        print("KLIP_MANUAL " + json.dumps({"prompt": str(m.prompt_path), "candidates": m.n}), flush=True)
+        return
     except KeyboardInterrupt:
         raise
     except Exception as e:      # satu baris yang bisa dibaca aplikasi desktop, traceback tetap di stderr

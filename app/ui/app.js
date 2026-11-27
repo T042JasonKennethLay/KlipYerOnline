@@ -151,6 +151,14 @@ $("err-log").addEventListener("click", () => $("logs").classList.remove("collaps
 $("err-settings").addEventListener("click", () => window.dispatchEvent(new Event("open-settings")));
 
 listen("job-log", ({ payload }) => {
+  if (payload.line.startsWith("KLIP_MANUAL ")) {
+    try {
+      const m = JSON.parse(payload.line.slice(12));
+      const parts = m.prompt.split(/[\\/]/);
+      state.manualPending = { videoId: parts[parts.length - 2], n: m.candidates };
+    } catch { /* abaikan */ }
+    return;
+  }
   if (payload.line.startsWith("KLIP_ERROR ")) {
     try { state.lastError = JSON.parse(payload.line.slice(11)); } catch { /* baris rusak: abaikan */ }
     return;
@@ -167,10 +175,17 @@ listen("job-done", async ({ payload }) => {
   $("job").hidden = true;
   setBusy(false);
   appendLog(`--- selesai (kode ${payload.code ?? "dibatalkan"}) ---`, !ok);
+  if (ok && state.manualPending) {     // fase 1 AI manual selesai: tampilkan prompt, tunggu jawaban
+    const m = state.manualPending;
+    state.manualPending = null;
+    await showManual(m);
+    return;
+  }
   if (ok) {
     toast(wasUpload ? "Upload selesai" : "Clip siap!");
   } else if (state.lastError) {
     showError(state.lastError);
+    if (state.lastError.code === "MANUAL_ANSWER") $("manual-card").hidden = false;
     show("home");
   } else {
     toast(payload.code == null ? "Job dibatalkan" : "Job berhenti. Lihat log untuk detailnya.", true);
@@ -195,9 +210,12 @@ $("job-form").addEventListener("submit", async (e) => {
     cuts: $("cuts").checked,
     layout: $("layout").value,
     captions: $("captions").value,
+    manual: $("manual").checked,
   };
   try {
     await invoke("start_pipeline", { opts });
+    state.lastOpts = opts;
+    $("manual-card").hidden = true;
     $("logs-body").replaceChildren();
     state.logLines = 0;
     showJob(label, "pipeline");
@@ -210,6 +228,35 @@ $("job-form").addEventListener("submit", async (e) => {
 
 $("cancel").addEventListener("click", () => call("cancel"));
 $("logs-toggle").addEventListener("click", () => $("logs").classList.toggle("collapsed"));
+
+// ---------- AI manual (salin prompt -> chat AI -> tempel jawaban) ----------
+async function showManual(m) {
+  state.manualPrompt = await call("manual_prompt", { videoId: m.videoId });
+  $("mn-count").textContent = `${m.n} kandidat momen`;
+  $("mn-answer").value = "";
+  $("manual-card").hidden = false;
+  show("home");
+  toast("Prompt siap. Ikuti tiga langkahnya.");
+}
+$("mn-copy").addEventListener("click", async () => {
+  await navigator.clipboard.writeText(state.manualPrompt || "");
+  toast("Perintah disalin");
+});
+$("mn-gpt").addEventListener("click", () => call("open", { target: "https://chatgpt.com/" }));
+$("mn-gemini").addEventListener("click", () => call("open", { target: "https://gemini.google.com/app" }));
+$("mn-close").addEventListener("click", () => ($("manual-card").hidden = true));
+$("mn-go").addEventListener("click", async () => {
+  const answer = $("mn-answer").value.trim();
+  if (!answer) return toast("Tempel jawaban AI dulu", true);
+  if (!answer.includes("{")) return toast("Jawabannya belum berisi JSON. Tempel seluruh jawaban AI.", true);
+  if (!state.lastOpts) return toast("Mulai lagi dari kotak link di atas", true);
+  const opts = { ...state.lastOpts, manual: true, answer };
+  await call("start_pipeline", { opts });
+  $("manual-card").hidden = true;
+  $("logs-body").replaceChildren();
+  state.logLines = 0;
+  showJob(opts.url, "pipeline");
+});
 
 // ---------- project ----------
 async function loadProjects() {
@@ -533,7 +580,7 @@ window.addEventListener("open-settings", openSettings);
 document.querySelectorAll(".back-home").forEach((b) => b.addEventListener("click", () => show("home")));
 
 // ---------- opsi clip diingat antar sesi ----------
-const OPT_IDS = ["top", "effects", "layout", "captions", "quick", "cuts"];
+const OPT_IDS = ["top", "effects", "layout", "captions", "quick", "cuts", "manual"];
 function restoreOptions() {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem("klip-opts") || "{}"); } catch { /* data rusak: pakai bawaan */ }

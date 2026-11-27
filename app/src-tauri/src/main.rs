@@ -375,6 +375,11 @@ struct PipelineOpts {
     layout: Option<String>,
     #[serde(default)]
     captions: Option<String>,
+    /// AI manual: fase 1 tulis prompt, fase 2 (answer terisi) pakai jawaban yang ditempel
+    #[serde(default)]
+    manual: bool,
+    #[serde(default)]
+    answer: Option<String>,
 }
 
 /// Nilai pilihan dari UI dicocokkan ke daftar tetap sebelum jadi argumen CLI.
@@ -409,6 +414,17 @@ fn start_pipeline(app: AppHandle, state: State<'_, Option<Repo>>, jobs: State<'_
     }
     if let Some(c) = choice(opts.captions, &["karaoke", "pop", "standard", "none"], "caption")? {
         args.extend(["--captions".into(), c]);
+    }
+    if opts.manual || opts.answer.is_some() {
+        args.push("--manual".into());
+    }
+    if let Some(answer) = opts.answer {
+        if answer.trim().is_empty() || answer.len() > 2 * 1024 * 1024 {
+            return Err("Tempel jawaban AI dulu".into());
+        }
+        let path = r.root.join("work").join("_manual_answer.txt");
+        write_atomic(&path, answer.as_bytes())?;
+        args.extend(["--answer".into(), path.to_string_lossy().into_owned()]);
     }
     spawn_job(app, r, &jobs, "pipeline", url, args)
 }
@@ -500,6 +516,17 @@ fn project_doc(state: State<'_, Option<Repo>>, video_id: String, which: String) 
     }
 }
 
+/// Prompt AI manual (out/<id>/manual_prompt.txt) untuk disalin ke ChatGPT/Gemini.
+#[tauri::command]
+fn manual_prompt(state: State<'_, Option<Repo>>, video_id: String) -> Result<String, String> {
+    let r = repo(&state)?;
+    if !valid_id(&video_id) {
+        return Err("ID video tidak valid".into());
+    }
+    fs::read_to_string(r.root.join("out").join(&video_id).join("manual_prompt.txt"))
+        .map_err(|_| "Prompt belum dibuat".into())
+}
+
 /// Buka link YouTube di browser, atau folder/file hasil di Explorer. Hanya https dan isi out/.
 #[tauri::command]
 fn open(state: State<'_, Option<Repo>>, target: String) -> Result<(), String> {
@@ -543,7 +570,7 @@ fn main() {
         .manage(Jobs::default())
         .invoke_handler(tauri::generate_handler![
             status, start_pipeline, start_upload, cancel, projects, open,
-            settings, set_env, save_client_secret, save_cookies, forget, project_doc
+            settings, set_env, save_client_secret, save_cookies, forget, project_doc, manual_prompt
         ])
         .run(tauri::generate_context!())
         .expect("gagal menjalankan KlipYerOnline");

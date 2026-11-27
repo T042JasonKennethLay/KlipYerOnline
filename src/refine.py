@@ -360,6 +360,69 @@ def drop_overlaps(clips: list[dict], max_overlap: float = 0.3) -> list[dict]:
     return kept
 
 
+# ---------- mode manual: tanpa API key, prompt disalin ke ChatGPT/Gemini lalu jawabannya ditempel ----------
+
+MANUAL_MAX = 15     # kandidat per prompt manual: cukup pendek untuk chat gratis
+
+
+def manual_prompt(cands: list[dict], context: str = "") -> str:
+    """Satu teks utuh untuk ditempel ke chat AI: instruksi, kandidat, dan format jawaban."""
+    example = {"clips": [{"id": 0, "keep": True, "score": 8, "start": 1234.5, "end": 1258.0, "punchline": 1251.2,
+                          "title": "bro thought he was him 💀", "reason": "...", "context": ""}]}
+    return (SYSTEM + "\n\n" + (context + "\n\n" if context else "") + build_prompt(cands[:MANUAL_MAX])
+            + "\n\nAnswer with ONLY one JSON object, no other text, in exactly this shape "
+              "(one entry per candidate id, keep=false for rejected ones):\n"
+            + json.dumps(example, ensure_ascii=False))
+
+
+def parse_manual(text: str, n_cands: int) -> list[dict]:
+    """Ambil JSON dari jawaban yang ditempel (boleh dibungkus ```json ... ``` atau ada teks lain).
+    ValueError dengan pesan yang jelas kalau jawabannya tidak bisa dipakai."""
+    text = (text or "").strip()
+    if not text:
+        raise ValueError("Jawaban kosong. Tempel seluruh jawaban dari ChatGPT/Gemini.")
+    a, b = text.find("{"), text.rfind("}")
+    if a < 0:
+        raise ValueError("Tidak ada JSON di jawaban. Minta AI-nya menjawab dalam format JSON saja.")
+    if b <= a:
+        raise ValueError("JSON-nya terpotong. Salin ulang jawabannya sampai akhir.")
+    try:
+        data = json.loads(text[a:b + 1])
+    except json.JSONDecodeError as e:
+        raise ValueError(f"JSON-nya rusak atau terpotong ({e.msg}). Salin ulang jawabannya sampai akhir.") from None
+    clips = data.get("clips") if isinstance(data, dict) else None
+    if not isinstance(clips, list) or not clips:
+        raise ValueError("JSON tidak berisi daftar \"clips\".")
+    need = ("id", "keep", "start", "end")
+    good = []
+    for c in clips:
+        if not isinstance(c, dict) or any(k not in c for k in need):
+            continue
+        if not isinstance(c["id"], int) or not 0 <= c["id"] < n_cands:
+            continue
+        try:
+            start, end = float(c["start"]), float(c["end"])
+        except (TypeError, ValueError):
+            continue
+        punch = c.get("punchline")
+        good.append({"id": c["id"], "keep": bool(c["keep"]), "score": int(c.get("score") or 5),
+                     "start": start, "end": end,
+                     "punchline": float(punch) if isinstance(punch, (int, float)) else (start + end) / 2,
+                     "title": str(c.get("title") or ""), "reason": str(c.get("reason") or "pilihan manual"),
+                     "context": str(c.get("context") or "")})
+    if not good:
+        raise ValueError("Tidak ada clip yang bisa dipakai: setiap clip butuh id, keep, start, dan end.")
+    if not any(c["keep"] for c in good):
+        raise ValueError("Semua kandidat ditolak (keep=false). Coba video lain atau minta AI lebih longgar.")
+    return good
+
+
+def refine_manual(video_id: str, cands: list[dict], text: str) -> list[dict]:
+    """Terapkan jawaban manual ke kandidat yang sama dengan prompt-nya."""
+    cands = cands[:MANUAL_MAX]
+    return drop_overlaps(apply_llm(video_id, cands, parse_manual(text, len(cands))))
+
+
 BATCH = 25     # kandidat per request; jawaban JSON untuk puluhan kandidat bisa terpotong
 
 
