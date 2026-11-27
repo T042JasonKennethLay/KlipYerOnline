@@ -18,9 +18,9 @@ from src.cuts import plan_keep, remap, remap_words, total
 from src.ingest import (StreamSource, download_audio, download_section, grab_probe, load_or_fetch_metadata,
                         stream_source)
 from src.paths import out_dir, work_dir
-from src.reframe import preset_or_detect
+from src.reframe import preset_or_detect, track_face
 from src.refine import providers, refine, retitle
-from src.render import render_vertical
+from src.render import render_vertical, video_size
 from src.scan import build_candidates, scan, transcribe_full
 from src.score import find_candidates
 from src.summary import context_for, load_summary
@@ -32,8 +32,9 @@ CAPTION_Y = {"cam": 790, "center": 1180}
 TITLE_Y = {"cam": 60, "center": 260}
 # auto        : facecam kalau ketemu, kalau tidak crop tengah (perilaku lama)
 # auto-canvas : facecam kalau ketemu, kalau tidak kanvas blur (video 16:9 utuh, HUD game tetap terlihat)
-# canvas      : selalu kanvas blur      center: selalu crop tengah
-LAYOUTS = ("auto", "auto-canvas", "canvas", "center")
+# auto-track  : facecam kalau ketemu, kalau tidak crop yang mengikuti wajah (IRL / just chatting)
+# canvas      : selalu kanvas blur      center: selalu crop tengah      track: selalu ikuti wajah
+LAYOUTS = ("auto", "auto-canvas", "auto-track", "canvas", "center", "track")
 CANVAS_ZOOM = 1.0
 STREAM_TRIES = 3
 
@@ -119,7 +120,26 @@ def text_positions(layout: str, src_size) -> tuple[int, int]:
         from src.render import canvas_box
         top, bottom = canvas_box(src_size, CANVAS_ZOOM)
         return min(bottom + 150, 1700), max(top - 230, 120)
-    return CAPTION_Y[layout], TITLE_Y[layout]
+    return CAPTION_Y.get(layout, CAPTION_Y["center"]), TITLE_Y.get(layout, TITLE_Y["center"])
+
+
+def follow_face(src, s: float, e: float, keep) -> list[tuple[float, float]] | None:
+    """Titik kunci face tracking untuk clip [s, e], dipetakan ke timeline setelah jump cut."""
+    if isinstance(src, StreamSource):
+        args, size = src.video_args(s, e - s), (src.width, src.height)
+    else:
+        args, size = ["-i", str(src)], video_size(src)
+    keys = track_face(args, *size, e - s)
+    if not keys:
+        return None
+    out = []
+    for t, cx in keys:
+        nt = round(remap(t, keep), 3)
+        if out and nt <= out[-1][0]:
+            out[-1] = (out[-1][0], cx)      # bagian yang terpotong: ambil posisi terbaru
+        else:
+            out.append((nt, cx))
+    return out
 
 
 def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effects: str = "all",
@@ -138,7 +158,12 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
 
     def render(src, offset: float) -> None:
         box = facecam(meta, src, s, cam_cache) if layout_pref.startswith("auto") else None
-        layout = "cam" if box else ("canvas" if layout_pref in ("canvas", "auto-canvas") else "center")
+        track = None
+        if not box and layout_pref in ("auto-track", "track"):
+            track = follow_face(src, s, e, keep)
+            log(f"  face tracking: {len(track)} titik kunci" if track else "  face tracking: wajah tidak cukup, crop tengah")
+        layout = ("cam" if box else "track" if track
+                  else "canvas" if layout_pref in ("canvas", "auto-canvas") else "center")
         cam_cache["layout"] = layout
         size = (src.width, src.height) if isinstance(src, StreamSource) else None
         cap_y, title_y = text_positions(layout, size)
@@ -150,9 +175,9 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
             "punch": remap(punch - s, keep) if punch is not None else None,
             "seed": int(s), "music": effects == "all"}
         if isinstance(src, StreamSource):
-            render_vertical(src, out, cap, box, s, e, fx=fx, keep=keep, canvas=canvas)
+            render_vertical(src, out, cap, box, s, e, fx=fx, keep=keep, canvas=canvas, track=track)
         else:
-            render_vertical(src, out, cap, box, fx=fx, keep=keep, canvas=canvas)
+            render_vertical(src, out, cap, box, fx=fx, keep=keep, canvas=canvas, track=track)
 
     for attempt in range(STREAM_TRIES):
         try:
@@ -220,7 +245,8 @@ def main() -> None:
     ap.add_argument("--no-cuts", action="store_true", help="tanpa jump cut (jeda dan diam tidak dipotong)")
     ap.add_argument("--layout", choices=LAYOUTS, default="auto",
                     help="auto = facecam atau crop tengah (default), auto-canvas = facecam atau kanvas blur, "
-                         "canvas = selalu kanvas blur, center = selalu crop tengah")
+                         "auto-track = facecam atau ikuti wajah, canvas = selalu kanvas blur, "
+                         "center = selalu crop tengah, track = selalu ikuti wajah")
     ap.add_argument("--captions", choices=CAPTION_STYLES, default="karaoke",
                     help="karaoke = 3 kata, kata aktif kuning (default), pop = satu kata besar, "
                          "standard = kalimat pendek putih, none = tanpa caption")

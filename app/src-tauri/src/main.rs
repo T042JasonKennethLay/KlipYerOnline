@@ -404,7 +404,7 @@ fn start_pipeline(app: AppHandle, state: State<'_, Option<Repo>>, jobs: State<'_
     if !opts.cuts {
         args.push("--no-cuts".into());
     }
-    if let Some(l) = choice(opts.layout, &["auto", "auto-canvas", "canvas", "center"], "layout")? {
+    if let Some(l) = choice(opts.layout, &["auto", "auto-canvas", "auto-track", "canvas", "center", "track"], "layout")? {
         args.extend(["--layout".into(), l]);
     }
     if let Some(c) = choice(opts.captions, &["karaoke", "pop", "standard", "none"], "caption")? {

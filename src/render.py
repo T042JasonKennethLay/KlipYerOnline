@@ -61,9 +61,26 @@ def canvas_box(src_size: tuple[int, int] | None, zoom: float = 1.0) -> tuple[int
     return top, top + fh
 
 
+def track_expr(keys: list[tuple[float, float]], src_size: tuple[int, int]) -> tuple[int, str]:
+    """(lebar crop, ekspresi x(t) piksel) dari titik kunci (t, pusat-x 0..1). Linear di antara titik,
+    tahan nilai pertama/terakhir di luar rentang. Dievaluasi ffmpeg per frame."""
+    sw, sh = src_size
+    cw = int(sh * 9 / 16) // 2 * 2
+    pts = [(t, int(max(0, min(cx * sw - cw / 2, sw - cw)))) for t, cx in keys]
+    expr = str(pts[-1][1])
+    for (t0, x0), (t1, x1) in reversed(list(zip(pts, pts[1:]))):
+        seg = f"{x0}+({x1 - x0})*(t-{t0:.3f})/{max(t1 - t0, 1e-3):.3f}" if x1 != x0 else str(x0)
+        expr = f"if(lt(t,{t1:.3f}),{seg},{expr})"
+    expr = f"if(lt(t,{pts[0][0]:.3f}),{pts[0][1]},{expr})"
+    return cw, expr      # dipakai di dalam tanda kutip tunggal di filtergraph, jadi koma aman
+
+
 def build_filter(ass: Path | None = None, cwd: Path | None = None,
                  cam_box: tuple[int, int, int, int] | None = None, src_size: tuple[int, int] | None = None,
-                 zoom: str = "", pre: str = "", canvas: float | None = None) -> str:
+                 zoom: str = "", pre: str = "", canvas: float | None = None,
+                 track: list[tuple[float, float]] | None = None) -> str:
+    """track: titik kunci (t, pusat-x 0..1) dalam timeline clip (sesudah jump cut) untuk crop yang
+    mengikuti wajah; butuh src_size."""
     """zoom: potongan filter tambahan setelah layout dan sebelum caption (lihat src.fx.zoom_filter).
     pre: filter yang dipasang langsung di video sumber, misal jump cut (select + setpts).
     canvas: kalau diisi (faktor zoom video depan), pakai layout kanvas blur, bukan crop."""
@@ -73,6 +90,9 @@ def build_filter(ass: Path | None = None, cwd: Path | None = None,
         fc, src = f"[0:v]{pre}[v0];", "[v0]"
     if canvas:
         fc += canvas_filter(src, canvas)
+    elif track and src_size:
+        cw, expr = track_expr(track, src_size)
+        fc += f"{src}crop=w={cw}:h=ih:x='{expr}':y=0,scale={W}:{H},setsar=1[stack]"
     elif cam_box and src_size:
         x, y, w, h = cam_box
         gx = game_crop_x(*src_size, cam_box)
@@ -104,9 +124,11 @@ def video_size(src: Path) -> tuple[int, int]:
 def render_vertical(src, out: Path, ass: Path | None = None,
                     cam_box: tuple[int, int, int, int] | None = None,
                     start: float = 0.0, end: float | None = None, fx: dict | None = None,
-                    keep: list[tuple[float, float]] | None = None, canvas: float | None = None) -> Path:
+                    keep: list[tuple[float, float]] | None = None, canvas: float | None = None,
+                    track: list[tuple[float, float]] | None = None) -> Path:
     """src: file lokal (Path) atau StreamSource (link langsung, butuh start dan end).
     canvas: faktor zoom video depan untuk layout kanvas blur (None = crop biasa / facecam).
+    track: titik kunci face tracking (t, pusat-x 0..1) dalam timeline clip SESUDAH jump cut.
 
     fx: {"punch": detik relatif atau None, "seed": int, "music": bool} untuk SFX, zoom, dan lagu.
         punch sudah dalam timeline setelah jump cut.
@@ -115,7 +137,7 @@ def render_vertical(src, out: Path, ass: Path | None = None,
     out.parent.mkdir(parents=True, exist_ok=True)
     if isinstance(src, Path):
         inputs, amap = ["-i", str(src.resolve())], "0:a?"
-        size = video_size(src) if cam_box else None
+        size = video_size(src) if cam_box or track else None
         cwd = (ass or src).resolve().parent
     else:
         inputs, amap = src.input_args(start, end - start), src.audio_label
@@ -131,8 +153,8 @@ def render_vertical(src, out: Path, ass: Path | None = None,
         from src.cuts import select_expr
         expr = select_expr(keep)
         pre = f"select='{expr}',setpts=N/FRAME_RATE/TB"
-    fc = build_filter(ass.resolve() if ass else None, cwd, cam_box, size if cam_box else None, zoom, pre,
-                      canvas=None if cam_box else canvas)
+    fc = build_filter(ass.resolve() if ass else None, cwd, cam_box, size if cam_box or track else None, zoom, pre,
+                      canvas=None if cam_box else canvas, track=None if cam_box else track)
     if cut:
         fc += f";[{amap.rstrip('?')}]aselect='{expr}',asetpts=N/SR/TB[vcut]"
         amap = "[vcut]"
