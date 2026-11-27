@@ -102,6 +102,96 @@ def face_inside(face, box) -> bool:
     return x <= cx <= x + w and y <= cy <= y + h
 
 
+# ---------- face tracking dinamis (video tanpa facecam tetap: IRL, just chatting, podcast) ----------
+
+TRACK_FPS = 2          # sampel per detik
+TRACK_W = 640          # lebar frame untuk deteksi (cukup untuk wajah, jauh lebih ringan dari 1080p)
+DEADBAND = 0.08        # geser kurang dari 8% lebar frame diabaikan (kamera tidak goyang)
+EMA = 0.25             # penghalusan: makin kecil makin pelan kameranya
+MAX_KEYS = 40          # titik kunci maksimal di ekspresi ffmpeg
+MIN_HIT = 0.3          # minimal 30% sampel ada wajah, kalau tidak: bukan video wajah
+
+
+def sample_faces(input_args: list[str], src_w: int, src_h: int, dur: float) -> list[tuple[float, float | None]]:
+    """Baca clip SEKALI lewat ffmpeg (2 fps, lebar 640) lalu deteksi wajah per frame.
+    Return [(t, pusat-x wajah 0..1 atau None)], t relatif ke awal clip."""
+    import subprocess
+
+    import cv2
+
+    w = TRACK_W
+    h = int(round(src_h * w / src_w / 2)) * 2
+    cmd = ["ffmpeg", "-v", "error", *input_args, "-t", f"{dur:.3f}", "-an",
+           "-vf", f"fps={TRACK_FPS},scale={w}:{h}", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
+    det = cv2.FaceDetectorYN.create(str(ensure_yunet()), "", (w, h), score_threshold=0.6)
+    out, prev, i = [], None, 0
+    size = w * h * 3
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE) as proc:
+        while True:
+            buf = proc.stdout.read(size)
+            if len(buf) < size:
+                break
+            frame = np.frombuffer(buf, np.uint8).reshape(h, w, 3)
+            _, faces = det.detect(frame)
+            cx = None
+            if faces is not None and len(faces):
+                def pick(f):        # wajah besar, tapi yang dekat posisi sebelumnya diutamakan (tidak loncat)
+                    c = (f[0] + f[2] / 2) / w
+                    near = 1.0 if prev is None or abs(c - prev) < 0.15 else 0.6
+                    return f[2] * f[3] * near
+                f = max(faces, key=pick)
+                cx = prev = float((f[0] + f[2] / 2) / w)
+            out.append((i / TRACK_FPS, cx))
+            i += 1
+    return out
+
+
+def smooth_track(samples: list[tuple[float, float | None]]) -> list[tuple[float, float]] | None:
+    """Isi sampel kosong dengan posisi terakhir, deadband supaya tidak goyang, lalu EMA."""
+    if not samples or sum(c is not None for _, c in samples) < len(samples) * MIN_HIT:
+        return None
+    first = next(c for _, c in samples if c is not None)
+    held, target, cur, out = first, first, first, []
+    for t, c in samples:
+        if c is not None:
+            held = c
+        if abs(held - target) > DEADBAND:
+            target = held
+        cur += EMA * (target - cur)
+        out.append((t, cur))
+    return out
+
+
+def keyframes(track: list[tuple[float, float]], tol: float = 0.01) -> list[tuple[float, float]]:
+    """Kurangi titik: simpan hanya yang tidak bisa ditebak dari garis lurus tetangganya (gaya RDP)."""
+    if len(track) <= 2:
+        return track
+
+    def rdp(pts):
+        (t0, x0), (t1, x1) = pts[0], pts[-1]
+        best, idx = 0.0, 0
+        for k in range(1, len(pts) - 1):
+            t, x = pts[k]
+            pred = x0 + (x1 - x0) * (t - t0) / (t1 - t0 or 1)
+            if abs(x - pred) > best:
+                best, idx = abs(x - pred), k
+        if best <= tol:
+            return [pts[0], pts[-1]]
+        return rdp(pts[:idx + 1])[:-1] + rdp(pts[idx:])
+
+    keys = rdp(track)
+    while len(keys) > MAX_KEYS:
+        tol *= 1.5
+        keys = rdp(track)
+    return keys
+
+
+def track_face(input_args: list[str], src_w: int, src_h: int, dur: float) -> list[tuple[float, float]] | None:
+    """Titik kunci (t, pusat-x 0..1) untuk crop yang mengikuti wajah, atau None (pakai crop tengah)."""
+    smooth = smooth_track(sample_faces(input_args, src_w, src_h, dur))
+    return keyframes(smooth) if smooth else None
+
+
 def preset_or_detect(video: Path | None, channel: str):
     """Preset channel dipakai hanya kalau wajah di video ini memang ada di dalamnya.
     Satu streamer bisa punya beberapa layout (stream biasa vs video reaksi), jadi selalu dicek."""
