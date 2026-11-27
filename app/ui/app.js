@@ -1,0 +1,303 @@
+// KlipYerOnline desktop UI. Tanpa framework: Tauri memberi window.__TAURI__ (withGlobalTauri).
+const { invoke, convertFileSrc } = window.__TAURI__.core;
+const { listen } = window.__TAURI__.event;
+
+const $ = (id) => document.getElementById(id);
+const state = { status: null, projects: [], current: null, job: null, logLines: 0 };
+
+// ---------- util ----------
+function ytId(url) {
+  const m = String(url).match(/(?:v=|youtu\.be\/|\/live\/|\/shorts\/|\/embed\/)([\w-]{11})/);
+  return m ? m[1] : null;
+}
+const thumb = (id) => (id ? `https://i.ytimg.com/vi/${id}/mqdefault.jpg` : "");
+
+function dur(s) {
+  s = Math.round(Number(s) || 0);
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+
+function ago(sec) {
+  const d = Date.now() / 1000 - sec;
+  if (d < 60) return "baru saja";
+  if (d < 3600) return `${Math.floor(d / 60)} menit lalu`;
+  if (d < 86400) return `${Math.floor(d / 3600)} jam lalu`;
+  return new Date(sec * 1000).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
+}
+
+let toastTimer;
+function toast(msg, bad = false) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.className = "toast" + (bad ? " bad" : "");
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), bad ? 6000 : 2500);
+}
+
+async function call(cmd, args) {
+  try {
+    return await invoke(cmd, args);
+  } catch (e) {
+    toast(String(e), true);
+    throw e;
+  }
+}
+
+// ---------- status ----------
+async function loadStatus() {
+  const s = (state.status = await call("status"));
+  const chips = [
+    [s.python_ok, s.venv ? "Python .venv" : "Python (tanpa .venv)"],
+    [s.ffmpeg, "ffmpeg"],
+    [s.node, "Node.js"],
+    [s.llm.length ? true : null, s.llm.length ? `LLM: ${s.llm.join(" → ")}` : "LLM: heuristik"],
+    [s.youtube ? true : null, s.youtube ? "Upload YouTube siap" : "Upload YouTube belum disetel"],
+  ];
+  $("chips").replaceChildren(...chips.map(([ok, label]) => {
+    const c = document.createElement("span");
+    c.className = "chip " + (ok === true ? "ok" : ok === false ? "bad" : "");
+    c.textContent = label;
+    return c;
+  }));
+  if (s.busy) showJob(s.busy.label, s.busy.kind);
+  updateUploadButtons();
+}
+
+// ---------- job ----------
+const STAGES = ["Metadata", "Transkrip", "Cari momen", "Pilih clip", "Render"];
+const job = { stage: 0, pct: 0, durMin: 0 };
+
+function showJob(label, kind) {
+  state.job = { label, kind };
+  Object.assign(job, { stage: 0, pct: 2, durMin: 0 });
+  $("job").hidden = false;
+  $("job-title").textContent = kind === "upload" ? `Upload ke YouTube (${label.replace("upload ", "")})` : label;
+  $("job-thumb").src = thumb(kind === "upload" ? label.replace("upload ", "") : ytId(label)) || "";
+  $("job-last").textContent = "";
+  $("stages").hidden = kind === "upload";
+  renderStages();
+  setBusy(true);
+}
+
+function renderStages() {
+  $("stages").replaceChildren(...STAGES.map((name, i) => {
+    const s = document.createElement("span");
+    s.className = "stage" + (i < job.stage ? " done" : i === job.stage ? " now" : "");
+    s.textContent = name;
+    return s;
+  }));
+  $("bar-fill").style.width = `${Math.min(job.pct, 100)}%`;
+}
+
+// Tebak tahap dari baris log pipeline (src/pipeline.py, src/scan.py).
+function trackProgress(line) {
+  let m;
+  if ((m = line.match(/\] (.+) \((.+), (\d+):(\d\d):(\d\d)\)$/)) && job.stage === 0) {
+    $("job-title").textContent = m[1];
+    job.durMin = (+m[3] * 3600 + +m[4] * 60 + +m[5]) / 60;
+    job.pct = 5;
+  } else if ((m = line.match(/transkrip (\d+)-(\d+) menit/))) {
+    job.stage = 1;
+    job.pct = 5 + 40 * Math.min(+m[2] / (job.durMin || +m[2]), 1);
+  } else if (/transkrip seluruh video|satu per satu/.test(line)) {
+    job.stage = 1; job.pct = Math.max(job.pct, 6);
+  } else if (/ scan \d|kandidat \(/.test(line)) {
+    job.stage = 2; job.pct = Math.max(job.pct, 48);
+  } else if (/refine \(/.test(line)) {
+    job.stage = 3; job.pct = 62;
+  } else if ((m = line.match(/render clip (\d+)\/(\d+)/))) {
+    job.stage = 4; job.pct = 70 + (30 * +m[1]) / +m[2];
+  } else if (/facecam:/.test(line)) {
+    job.stage = 4; job.pct = Math.max(job.pct, 70);
+  } else {
+    return;
+  }
+  renderStages();
+}
+
+function setBusy(busy) {
+  $("go").disabled = busy;
+  $("go").textContent = busy ? "Sedang jalan..." : "Buat clip";
+  updateUploadButtons();
+}
+
+function appendLog(line, err) {
+  const pre = $("logs-body");
+  const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 8;
+  const span = document.createElement("span");
+  if (err) span.className = "err";
+  span.textContent = line + "\n";
+  pre.append(span);
+  if (++state.logLines > 3000) { pre.firstChild.remove(); state.logLines--; }
+  $("logs-count").textContent = `(${state.logLines})`;
+  if (atBottom) pre.scrollTop = pre.scrollHeight;
+}
+
+listen("job-log", ({ payload }) => {
+  appendLog(payload.line, payload.err);
+  if (!payload.err || !/^\s*\d+%\|/.test(payload.line)) $("job-last").textContent = payload.line;
+  if (payload.kind === "pipeline") trackProgress(payload.line);
+});
+
+listen("job-done", async ({ payload }) => {
+  const ok = payload.code === 0;
+  const wasUpload = payload.kind === "upload";
+  state.job = null;
+  $("job").hidden = true;
+  setBusy(false);
+  appendLog(`--- selesai (kode ${payload.code ?? "dibatalkan"}) ---`, !ok);
+  toast(ok ? (wasUpload ? "Upload selesai" : "Clip siap!") : "Job berhenti. Lihat log untuk detailnya.", !ok);
+  if (!ok) $("logs").classList.remove("collapsed");
+  await loadProjects();
+  if (ok && !wasUpload && state.projects[0]) openProject(state.projects[0].id);
+  else if (state.current) openProject(state.current.id);
+});
+
+$("job-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("form-error").hidden = true;
+  const url = $("url").value.trim();
+  const label = url;
+  const opts = {
+    url,
+    top: Math.max(1, Math.min(50, parseInt($("top").value, 10) || 3)),
+    effects: $("effects").value,
+    quick: $("quick").checked,
+    cuts: $("cuts").checked,
+  };
+  try {
+    await invoke("start_pipeline", { opts });
+    $("logs-body").replaceChildren();
+    state.logLines = 0;
+    showJob(label, "pipeline");
+    $("url").value = "";
+  } catch (err) {
+    $("form-error").textContent = String(err);
+    $("form-error").hidden = false;
+  }
+});
+
+$("cancel").addEventListener("click", () => call("cancel"));
+$("logs-toggle").addEventListener("click", () => $("logs").classList.toggle("collapsed"));
+
+// ---------- project ----------
+async function loadProjects() {
+  state.projects = await call("projects");
+  const grid = $("projects");
+  grid.replaceChildren(...state.projects.map((p) => {
+    const el = $("tpl-project").content.firstElementChild.cloneNode(true);
+    el.querySelector("img").src = thumb(p.video || p.id);
+    el.querySelector(".count").textContent = `${p.clips.length} clip`;
+    el.querySelector(".p-title").textContent = p.title || p.id;
+    el.querySelector(".p-sub").textContent = `${p.channel || ""} · ${ago(p.mtime)}`;
+    el.addEventListener("click", () => openProject(p.id));
+    return el;
+  }));
+  $("empty").hidden = state.projects.length > 0;
+}
+
+function show(view) {
+  $("view-home").hidden = view !== "home";
+  $("view-project").hidden = view !== "project";
+  window.scrollTo(0, 0);
+}
+
+function openProject(id) {
+  const p = state.projects.find((x) => x.id === id);
+  if (!p) return show("home");
+  state.current = p;
+  $("proj-title").textContent = p.title || p.id;
+  const total = p.clips.reduce((a, c) => a + (c.duration || 0), 0);
+  $("proj-sub").textContent = `${p.channel || ""} · ${p.clips.length} clip · total ${dur(total)} · ${ago(p.mtime)}`;
+  $("clips").replaceChildren(...p.clips.map((c, i) => clipCard(p, c, i + 1)));
+  updateUploadButtons();
+  show("project");
+}
+
+function clipCard(p, c, n) {
+  const el = $("tpl-clip").content.firstElementChild.cloneNode(true);
+  const video = el.querySelector("video");
+  if (c.exists) {
+    video.src = convertFileSrc(c.path);
+  } else {
+    video.remove();
+    const miss = document.createElement("div");
+    miss.className = "missing";
+    miss.textContent = "File clip tidak ada";
+    el.querySelector(".player").append(miss);
+  }
+  el.querySelector(".rank").textContent = `#${n}`;
+  const score = el.querySelector(".score");
+  if (c.llm_score != null) score.textContent = `${c.llm_score}/10`;
+  else score.remove();
+  el.querySelector(".c-title").textContent = c.title || `Clip ${n}`;
+  const meta = [dur(c.duration), c.layout === "cam" ? "facecam" : "center crop", `sumber ${dur(c.start)}`];
+  if (c.cut > 0.5) meta.push(`jump cut −${Math.round(c.cut)}s`);
+  el.querySelector(".c-meta").textContent = meta.join(" · ");
+  el.querySelector(".c-reason").textContent = c.reason && c.reason !== "heuristik" ? c.reason : "";
+  el.querySelector(".c-text p").textContent = c.text || "";
+
+  el.querySelector(".act-folder").disabled = !c.exists;
+  el.querySelector(".act-folder").addEventListener("click", () => call("open", { target: c.path }));
+  el.querySelector(".act-copy").addEventListener("click", async () => {
+    await navigator.clipboard.writeText(c.title || "");
+    toast("Judul disalin");
+  });
+  el.querySelector(".act-source").addEventListener("click", () => call("open", { target: c.link }));
+
+  const up = el.querySelector(".act-upload");
+  if (c.youtube_id) {
+    const a = document.createElement("button");
+    a.className = "uploaded";
+    a.textContent = `✓ di YouTube (${c.youtube_privacy || "?"})`;
+    a.addEventListener("click", () => call("open", { target: `https://youtu.be/${c.youtube_id}` }));
+    up.replaceWith(a);
+  } else {
+    up.dataset.n = n;
+    up.disabled = !c.exists;
+    up.addEventListener("click", () => startUpload([n]));
+  }
+  return el;
+}
+
+function updateUploadButtons() {
+  const ready = !!state.status?.youtube && !state.job;
+  document.querySelectorAll(".act-upload").forEach((b) => {
+    b.disabled = !ready;
+    b.title = state.status?.youtube ? "" : "Simpan .secrets/client_secret.json dulu (lihat README)";
+  });
+  const pending = state.current?.clips.some((c) => !c.youtube_id && c.exists);
+  $("upload-all").disabled = !ready || !pending;
+}
+
+async function startUpload(only) {
+  const p = state.current;
+  const privacy = $("privacy").value;
+  if (privacy === "public" && !confirmPublic()) return;
+  await call("start_upload", { videoId: p.id, privacy, only });
+  $("logs-body").replaceChildren();
+  state.logLines = 0;
+  showJob(`upload ${p.id}`, "upload");
+  $("logs").classList.remove("collapsed");
+}
+
+// Tanpa dialog bawaan (alert/confirm memblokir webview): klik dua kali untuk public.
+let publicArmed = 0;
+function confirmPublic() {
+  if (Date.now() - publicArmed < 4000) return true;
+  publicArmed = Date.now();
+  toast("Upload PUBLIC: klik sekali lagi untuk yakin");
+  return false;
+}
+
+$("upload-all").addEventListener("click", () => startUpload(null));
+$("proj-folder").addEventListener("click", () => state.current && call("open", { target: state.current.dir }));
+$("back").addEventListener("click", () => { state.current = null; show("home"); });
+$("home-btn").addEventListener("click", () => { state.current = null; show("home"); });
+$("refresh").addEventListener("click", loadProjects);
+
+// ---------- start ----------
+loadStatus().catch(() => {});
+loadProjects().catch(() => {});

@@ -141,7 +141,7 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
         how = "download"
     layout = "cam" if cam_cache.get("box") else "center"
     return {"file": str(out.name), "start": s, "end": e, "duration": round(new_dur, 2),
-            "cut": round(e - s - new_dur, 2), "score": plan["score"],
+            "cut": round(e - s - new_dur, 2), "score": plan["score"], "llm_score": plan.get("llm_score"),
             "layout": layout, "title": plan["title"], "punchline": plan["punchline"], "reason": plan["reason"],
             "source": how, "link": f"https://youtu.be/{vid}?t={int(s)}", "text": plan["text"]}
 
