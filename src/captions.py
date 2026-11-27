@@ -26,6 +26,7 @@ Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour,
 Style: Clip,{FONT},84,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,7,3,5,60,60,0,1
 Style: Pop,{FONT},118,&H0000FFFF,&H0000FFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,9,4,5,60,60,0,1
 Style: Line,{FONT},68,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,6,3,5,90,90,0,1
+Style: Note,{FONT},44,&H00FFFFFF,&H00FFFFFF,&H40000000,&H00000000,-1,0,0,0,100,100,0,0,3,12,0,8,110,110,0,1
 Style: Title,{FONT},62,&H00000000,&H00000000,&H00FFFFFF,&H00000000,-1,0,0,0,100,100,0,0,3,14,0,8,90,90,0,1
 
 [Events]
@@ -36,6 +37,7 @@ HIGHLIGHT = "&H00FFFF&"   # ASS pakai BGR, jadi ini kuning
 WHITE = "&HFFFFFF&"
 MAX_GAP = 1.0             # jeda lebih dari ini = chunk caption baru
 TITLE_SECS = 3.0          # judul tampil di awal clip, lalu hilang supaya tidak menutupi wajah
+NOTE_SECS = 4.0           # catatan konteks ("setelah kalah 5x...") sedikit lebih lama, perlu dibaca
 STYLES = ("karaoke", "pop", "standard", "none")
 HOLD = 0.35               # kata/kalimat terakhir sebelum jeda ditahan sebentar supaya sempat terbaca
 LINE_WORDS, LINE_CHARS = 6, 30
@@ -69,6 +71,13 @@ def title_event(title: str, y: int) -> str:
     txt = re.sub(r"[{}\\]", "", title).strip()     # kapitalisasi asli: gaya judul Gen Z sering huruf kecil
     tags = f"{{\\an8\\q0\\pos(540,{y})\\fscx90\\fscy90\\t(0,120,\\fscx100\\fscy100)\\fad(0,250)}}"
     return f"Dialogue: 1,{ass_time(0)},{ass_time(TITLE_SECS)},Title,,0,0,0,,{tags}{txt}"
+
+
+def note_event(note: str, y: int) -> str:
+    """Catatan konteks: teks putih di kotak gelap transparan, di bawah judul."""
+    txt = re.sub(r"[{}\\]", "", note).strip()
+    tags = f"{{\\an8\\q0\\pos(540,{y})\\fad(150,250)}}"
+    return f"Dialogue: 1,{ass_time(0.2)},{ass_time(NOTE_SECS)},Note,,0,0,0,,{tags}{txt}"
 
 
 def no_overlap(words: list[dict]) -> list[dict]:
@@ -135,11 +144,14 @@ def line_events(words: list[dict], clip_start: float, clip_end: float, pos: tupl
 
 def build_ass(words: list[dict], clip_start: float, clip_end: float, out_path: Path,
               chunk: int = 3, pos: tuple[int, int] = (540, 1180), title: str = "",
-              title_y: int = 70, style: str = "karaoke") -> Path:
-    """words: [{"word","start","end"}] dalam waktu absolut video. style: salah satu STYLES."""
+              title_y: int = 70, style: str = "karaoke", note: str = "", note_y: int | None = None) -> Path:
+    """words: [{"word","start","end"}] dalam waktu absolut video. style: salah satu STYLES.
+    note: catatan konteks singkat di awal clip (dari refine), note_y: posisinya (bawaan di bawah judul)."""
     words = [w for w in words if w["end"] > clip_start and w["start"] < clip_end and clean(w["word"])]
     words = no_overlap(words)
     events = [title_event(title, title_y)] if title.strip() else []
+    if note.strip():
+        events.append(note_event(note, note_y if note_y is not None else title_y + 120))
     if style in ("pop", "standard", "none"):
         if style == "pop":
             events += pop_events(words, clip_start, clip_end, pos)

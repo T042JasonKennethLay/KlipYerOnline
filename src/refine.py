@@ -69,6 +69,12 @@ For every candidate decide:
   at something specific in this clip (a person, object, or line). Never use slurs or censored
   slurs (like n****). No hashtags. Do not invent things that are not in the transcript.
 - reason: one short sentence.
+- context: some candidates come with <video_context> (the chapter they are in and what happened just
+  before). Use it to judge whether the clip stands on its own. If a stranger needs exactly one fact to
+  get the joke or the stakes, keep the clip and write that fact as context: a neutral note of at most
+  12 words, in the language of the transcript, shown on screen at the start (for example "after
+  losing 5 ranked games in a row" or "his chat bet he could not do it"). If it needs more than one
+  fact, set keep to false. Otherwise context is an empty string. Never put the punchline in context.
 
 Length must follow the content, not a target. A quick reaction can be 7 to 15 seconds, a normal
 bit 15 to 30, a story up to 60. Shorter is better whenever the payoff still lands; clips that drag
@@ -90,8 +96,9 @@ SCHEMA = {
                     "punchline": {"type": "number"},
                     "title": {"type": "string"},
                     "reason": {"type": "string"},
+                    "context": {"type": "string"},
                 },
-                "required": ["id", "keep", "score", "start", "end", "punchline", "title", "reason"],
+                "required": ["id", "keep", "score", "start", "end", "punchline", "title", "reason", "context"],
                 "additionalProperties": False,
             },
         }
@@ -163,14 +170,16 @@ def heuristic(video_id: str, cands: list[dict]) -> list[dict]:
         start, end = snap_to_sentences(peak, segs, pre=8, post=5, min_len=8, max_len=45)
         start, end = snap_to_words(segs, start, end)
         out.append({**c, "start": start, "end": end, "punchline": loud_peak(video_id, start, end),
-                    "title": "", "reason": "heuristik", "llm_score": None})
+                    "title": "", "reason": "heuristik", "llm_score": None, "note": ""})
     return sorted(out, key=lambda c: -c["score"])
 
 
 # ---------- jalur LLM ----------
 
 def build_prompt(cands: list[dict]) -> str:
-    blocks = [f"<candidate id=\"{i}\" center=\"{c['t']}\">\n{render_transcript(c['segments'])}\n</candidate>"
+    blocks = [f"<candidate id=\"{i}\" center=\"{c['t']}\">\n"
+              + (f"<video_context>\n{c['context']}\n</video_context>\n" if c.get("context") else "")
+              + f"{render_transcript(c['segments'])}\n</candidate>"
               for i, c in enumerate(cands)]
     from src.trends import title_examples
 
@@ -336,7 +345,8 @@ def apply_llm(video_id: str, cands: list[dict], answers: list[dict]) -> list[dic
         punch = float(a["punchline"]) if start <= a["punchline"] <= end else loud_peak(video_id, start, end)
         start, end = clamp_len(start, end, punch)
         out.append({**c, "start": round(start, 2), "end": round(end, 2), "punchline": round(punch, 2),
-                    "title": a["title"].strip(), "reason": a["reason"], "llm_score": a["score"]})
+                    "title": a["title"].strip(), "reason": a["reason"], "llm_score": a["score"],
+                    "note": (a.get("context") or "").strip()})
     return sorted(out, key=lambda c: (-c["llm_score"], -c["score"]))
 
 

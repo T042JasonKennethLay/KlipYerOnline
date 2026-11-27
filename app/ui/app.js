@@ -241,8 +241,128 @@ function openProject(id) {
   $("proj-sub").textContent = `${p.channel || ""} · ${p.clips.length} clip · total ${dur(total)} · ${ago(p.mtime)}`;
   $("clips").replaceChildren(...p.clips.map((c, i) => clipCard(p, c, i + 1)));
   updateUploadButtons();
+  state.docs = { summary: undefined, transcript: undefined };
+  $("doc-search").value = "";
+  selectTab("clips");
   show("project");
 }
+
+// ---------- tab Ringkasan / Transkrip ----------
+function selectTab(name) {
+  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === name));
+  document.querySelectorAll(".tab-panel").forEach((p) => (p.hidden = p.dataset.panel !== name));
+  $("doc-search").hidden = name === "clips";
+  state.tab = name;
+  if (name !== "clips") loadDoc(name);
+}
+document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => selectTab(t.dataset.tab)));
+
+async function loadDoc(which) {
+  const p = state.current;
+  if (!p) return;
+  if (state.docs[which] === undefined) {
+    state.docs[which] = await call("project_doc", { videoId: p.id, which });
+  }
+  which === "summary" ? renderSummary() : renderTranscript();
+}
+
+// Teks dengan bagian yang cocok ditandai <mark>, tanpa innerHTML.
+function marked(text, q) {
+  const frag = document.createDocumentFragment();
+  if (!q) { frag.append(text); return frag; }
+  const low = text.toLowerCase();
+  let i = 0, j;
+  while ((j = low.indexOf(q, i)) !== -1) {
+    frag.append(text.slice(i, j));
+    const m = document.createElement("mark");
+    m.textContent = text.slice(j, j + q.length);
+    frag.append(m);
+    i = j + q.length;
+  }
+  frag.append(text.slice(i));
+  return frag;
+}
+
+function tsButton(t) {
+  const b = document.createElement("button");
+  b.className = "ts";
+  b.textContent = dur(t);
+  b.title = "Buka di YouTube pada detik ini";
+  b.addEventListener("click", () => call("open", { target: `https://youtu.be/${state.current.id}?t=${Math.floor(t)}` }));
+  return b;
+}
+
+function emptyDoc(el, msg) {
+  const p = document.createElement("p");
+  p.className = "empty";
+  p.textContent = msg;
+  el.replaceChildren(p);
+}
+
+function renderSummary() {
+  const s = state.docs.summary;
+  const q = $("doc-search").value.trim().toLowerCase();
+  const box = $("sum-chapters");
+  $("sum-overview").textContent = s?.overview || "";
+  if (!s?.chapters?.length) {
+    return emptyDoc(box, "Belum ada ringkasan. Ringkasan dibuat saat pipeline jalan dengan LLM (bukan mode cepat).");
+  }
+  const clips = state.current.clips;
+  const out = [];
+  s.chapters.forEach((c, i) => {
+    const end = s.chapters[i + 1]?.start ?? Infinity;
+    const hit = (txt) => !q || txt.toLowerCase().includes(q);
+    const pts = c.points.filter((p) => hit(p.text));
+    if (q && !hit(c.title) && !hit(c.summary) && !pts.length) return;
+    const sec = document.createElement("section");
+    sec.className = "chapter";
+    const h = document.createElement("h4");
+    h.append(tsButton(c.start), marked(c.title, q));
+    const n = clips.filter((k) => k.start >= c.start && k.start < end).length;
+    if (n) {
+      const b = document.createElement("span");
+      b.className = "has-clip";
+      b.textContent = `${n} clip`;
+      h.append(b);
+    }
+    const sum = document.createElement("p");
+    sum.className = "ch-sum";
+    sum.append(marked(c.summary, q));
+    sec.append(h, sum, ...pts.map((p) => {
+      const row = document.createElement("div");
+      row.className = "pt";
+      const span = document.createElement("span");
+      span.append(marked(p.text, q));
+      row.append(tsButton(p.t), span);
+      return row;
+    }));
+    out.push(sec);
+  });
+  out.length ? box.replaceChildren(...out) : emptyDoc(box, "Tidak ada yang cocok.");
+}
+
+function renderTranscript() {
+  const rows = state.docs.transcript;
+  const box = $("tr-rows");
+  if (!rows?.length) return emptyDoc(box, "Belum ada transkrip. Transkrip penuh dibuat saat pipeline jalan tanpa mode cepat.");
+  const q = $("doc-search").value.trim().toLowerCase();
+  const shown = q ? rows.filter((r) => r.text.toLowerCase().includes(q)) : rows;
+  if (!shown.length) return emptyDoc(box, "Tidak ada yang cocok.");
+  box.replaceChildren(...shown.slice(0, 4000).map((r) => {
+    const row = document.createElement("div");
+    row.className = "tr-row";
+    const span = document.createElement("span");
+    span.append(marked(r.text, q));
+    row.append(tsButton(r.t), span);
+    return row;
+  }));
+}
+
+let searchTimer;
+$("doc-search").addEventListener("input", () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => (state.tab === "summary" ? renderSummary() : renderTranscript()), 150);
+});
 
 function clipCard(p, c, n) {
   const el = $("tpl-clip").content.firstElementChild.cloneNode(true);
@@ -265,7 +385,8 @@ function clipCard(p, c, n) {
   const meta = [dur(c.duration), layoutName, `sumber ${dur(c.start)}`];
   if (c.cut > 0.5) meta.push(`jump cut −${Math.round(c.cut)}s`);
   el.querySelector(".c-meta").textContent = meta.join(" · ");
-  el.querySelector(".c-reason").textContent = c.reason && c.reason !== "heuristik" ? c.reason : "";
+  el.querySelector(".c-reason").textContent = [c.note ? `Konteks: ${c.note}.` : "", c.reason && c.reason !== "heuristik" ? c.reason : ""]
+    .filter(Boolean).join(" ");
   el.querySelector(".c-text p").textContent = c.text || "";
 
   el.querySelector(".act-folder").disabled = !c.exists;
