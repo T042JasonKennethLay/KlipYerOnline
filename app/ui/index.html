@@ -247,6 +247,32 @@
     <pre id="logs-body"></pre>
   </aside>
 
+  <div id="edit-wrap" class="overlay" hidden>
+    <div class="card edit-card" role="dialog" aria-modal="true" aria-labelledby="ed-head">
+      <div class="err-head"><strong id="ed-head">Edit clip</strong>
+        <button id="ed-close" class="btn ghost small" aria-label="Tutup">✕</button></div>
+      <div class="field">
+        <label for="ed-title">Judul</label>
+        <div class="row"><input id="ed-title" maxlength="100"></div>
+      </div>
+      <div class="field">
+        <label for="ed-captions">Gaya caption</label>
+        <div class="row"><select id="ed-captions">
+          <option value="karaoke">Karaoke 3 kata</option>
+          <option value="pop">Satu kata (pop)</option>
+          <option value="standard">Kalimat</option>
+          <option value="none">Tanpa caption</option>
+        </select></div>
+      </div>
+      <div class="field">
+        <label for="ed-lines">Teks caption (satu baris = satu potongan; ubah isinya, jangan tambah/hapus baris)</label>
+        <textarea id="ed-lines" rows="12" spellcheck="false"></textarea>
+        <p id="ed-info" class="muted small"></p>
+      </div>
+      <div class="row"><button id="ed-go" class="btn primary small">Render ulang clip ini</button></div>
+    </div>
+  </div>
+
   <div id="toast" class="toast" hidden></div>
 
   <template id="tpl-project">
@@ -270,6 +296,7 @@
         <p class="c-reason"></p>
         <details class="c-text"><summary>Transkrip</summary><p></p></details>
         <div class="c-actions">
+          <button class="btn ghost small act-edit">Edit</button>
           <button class="btn ghost small act-folder">Tampilkan file</button>
           <button class="btn ghost small act-copy">Salin judul</button>
           <button class="btn ghost small act-source">Sumber</button>

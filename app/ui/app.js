@@ -75,10 +75,12 @@ function showJob(label, kind) {
   $("err-card").hidden = true;
   Object.assign(job, { stage: 0, pct: 2, durMin: 0 });
   $("job").hidden = false;
-  $("job-title").textContent = kind === "upload" ? `Upload ke YouTube (${label.replace("upload ", "")})` : label;
-  $("job-thumb").src = thumb(kind === "upload" ? label.replace("upload ", "") : ytId(label)) || "";
+  const vid = kind === "pipeline" ? ytId(label) : label.split(" ")[1];
+  $("job-title").textContent = kind === "upload" ? `Upload ke YouTube (${vid})`
+    : kind === "rerender" ? `Render ulang clip ${label.split(" ")[2]}` : label;
+  $("job-thumb").src = thumb(vid) || "";
   $("job-last").textContent = "";
-  $("stages").hidden = kind === "upload";
+  $("stages").hidden = kind !== "pipeline";
   renderStages();
   setBusy(true);
 }
@@ -182,7 +184,9 @@ listen("job-done", async ({ payload }) => {
     return;
   }
   if (ok) {
-    toast(wasUpload ? "Upload selesai" : "Clip siap!");
+    toast(wasUpload ? "Upload selesai" : payload.kind === "rerender" ? "Clip sudah dirender ulang" : "Clip siap!");
+  } else if (state.lastError && payload.kind === "rerender") {
+    toast(state.lastError.hint || state.lastError.title, true);   // tetap di halaman project
   } else if (state.lastError) {
     showError(state.lastError);
     if (state.lastError.code === "MANUAL_ANSWER") $("manual-card").hidden = false;
@@ -193,7 +197,7 @@ listen("job-done", async ({ payload }) => {
   }
   state.lastError = null;
   await loadProjects();
-  if (ok && !wasUpload && state.projects[0]) openProject(state.projects[0].id);
+  if (ok && payload.kind === "pipeline" && state.projects[0]) openProject(state.projects[0].id);
   else if (state.current) openProject(state.current.id);
 });
 
@@ -257,6 +261,41 @@ $("mn-go").addEventListener("click", async () => {
   $("logs-body").replaceChildren();
   state.logLines = 0;
   showJob(opts.url, "pipeline");
+});
+
+// ---------- editor clip (judul, gaya caption, teks caption -> render ulang) ----------
+async function openEditor(p, n) {
+  const d = await call("clip_lines", { videoId: p.id, n });
+  if (!d.lines) return toast("Clip ini belum bisa diedit", true);
+  state.editing = { videoId: p.id, n, lines: d.lines.length };
+  $("ed-head").textContent = `Edit clip #${n}`;
+  $("ed-title").value = d.title || "";
+  $("ed-captions").value = d.captions || "karaoke";
+  $("ed-lines").value = d.lines.join("\n");
+  $("ed-info").textContent = `${d.lines.length} baris`;
+  $("edit-wrap").hidden = false;
+  $("ed-title").focus();
+}
+function closeEditor() { $("edit-wrap").hidden = true; state.editing = null; }
+$("ed-close").addEventListener("click", closeEditor);
+$("edit-wrap").addEventListener("click", (e) => { if (e.target === $("edit-wrap")) closeEditor(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("edit-wrap").hidden) closeEditor(); });
+$("ed-lines").addEventListener("input", () => {
+  const n = $("ed-lines").value.split("\n").length, want = state.editing?.lines;
+  $("ed-info").textContent = n === want ? `${n} baris` : `${n} baris (harus ${want}, jangan tambah atau hapus baris)`;
+});
+$("ed-go").addEventListener("click", async () => {
+  const ed = state.editing;
+  const lines = $("ed-lines").value.split("\n");
+  if (lines.length !== ed.lines) return toast(`Jumlah baris harus ${ed.lines}`, true);
+  const edit = { title: $("ed-title").value.trim(), captions: $("ed-captions").value, lines };
+  await call("start_rerender", { videoId: ed.videoId, n: ed.n, edit });
+  closeEditor();
+  $("logs-body").replaceChildren();
+  state.logLines = 0;
+  showJob(`edit ${ed.videoId} ${ed.n}`, "rerender");
+  $("logs").classList.remove("collapsed");
+  toast("Render ulang dimulai");
 });
 
 // ---------- project ----------
@@ -438,6 +477,9 @@ function clipCard(p, c, n) {
     .filter(Boolean).join(" ");
   el.querySelector(".c-text p").textContent = c.text || "";
 
+  el.querySelector(".act-edit").disabled = !c.edit;
+  el.querySelector(".act-edit").title = c.edit ? "" : "Clip lama: jalankan ulang pipeline untuk bisa diedit";
+  el.querySelector(".act-edit").addEventListener("click", () => openEditor(p, n));
   el.querySelector(".act-folder").disabled = !c.exists;
   el.querySelector(".act-folder").addEventListener("click", () => call("open", { target: c.path }));
   el.querySelector(".act-copy").addEventListener("click", async () => {
