@@ -167,6 +167,7 @@ $("job-form").addEventListener("submit", async (e) => {
     quick: $("quick").checked,
     cuts: $("cuts").checked,
     layout: $("layout").value,
+    captions: $("captions").value,
   };
   try {
     await invoke("start_pipeline", { opts });

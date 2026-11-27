@@ -190,6 +190,8 @@ struct PipelineOpts {
     cuts: bool,
     #[serde(default)]
     layout: Option<String>,
+    #[serde(default)]
+    captions: Option<String>,
 }
 
 /// Nilai pilihan dari UI dicocokkan ke daftar tetap sebelum jadi argumen CLI.
@@ -221,6 +223,9 @@ fn start_pipeline(app: AppHandle, state: State<'_, Option<Repo>>, jobs: State<'_
     }
     if let Some(l) = choice(opts.layout, &["auto", "auto-canvas", "canvas", "center"], "layout")? {
         args.extend(["--layout".into(), l]);
+    }
+    if let Some(c) = choice(opts.captions, &["karaoke", "pop", "standard", "none"], "caption")? {
+        args.extend(["--captions".into(), c]);
     }
     spawn_job(app, r, &jobs, "pipeline", url, args)
 }

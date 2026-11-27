@@ -1,4 +1,14 @@
-"""Caption gaya clipper: 3 kata per layar, kata yang sedang diucapkan berwarna kuning."""
+"""Caption gaya clipper.
+
+Gaya (STYLES):
+    karaoke   3 kata per layar, kata yang sedang diucapkan berwarna kuning (default)
+    pop       satu kata besar per layar dengan pop, kata baru selalu kuning
+    standard  kalimat pendek putih (sampai 6 kata), tanpa highlight
+    none      tanpa caption (judul tetap tampil)
+
+Semua gaya memakai aturan anti-overlap: akhir kata tidak boleh melewati awal kata berikutnya,
+supaya timestamp whisper yang beririsan tidak memunculkan teks dobel.
+"""
 import re
 from pathlib import Path
 
@@ -14,6 +24,8 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Clip,{FONT},84,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,7,3,5,60,60,0,1
+Style: Pop,{FONT},118,&H0000FFFF,&H0000FFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,9,4,5,60,60,0,1
+Style: Line,{FONT},68,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,6,3,5,90,90,0,1
 Style: Title,{FONT},62,&H00000000,&H00000000,&H00FFFFFF,&H00000000,-1,0,0,0,100,100,0,0,3,14,0,8,90,90,0,1
 
 [Events]
@@ -24,6 +36,9 @@ HIGHLIGHT = "&H00FFFF&"   # ASS pakai BGR, jadi ini kuning
 WHITE = "&HFFFFFF&"
 MAX_GAP = 1.0             # jeda lebih dari ini = chunk caption baru
 TITLE_SECS = 3.0          # judul tampil di awal clip, lalu hilang supaya tidak menutupi wajah
+STYLES = ("karaoke", "pop", "standard", "none")
+HOLD = 0.35               # kata/kalimat terakhir sebelum jeda ditahan sebentar supaya sempat terbaca
+LINE_WORDS, LINE_CHARS = 6, 30
 
 
 def ass_time(t: float) -> str:
@@ -56,12 +71,82 @@ def title_event(title: str, y: int) -> str:
     return f"Dialogue: 1,{ass_time(0)},{ass_time(TITLE_SECS)},Title,,0,0,0,,{tags}{txt}"
 
 
+def no_overlap(words: list[dict]) -> list[dict]:
+    """Urutkan dan rapikan: start naik terus, end_i <= start_{i+1}, durasi minimal 1 frame."""
+    out = []
+    for w in sorted(words, key=lambda w: w["start"]):
+        w = dict(w)
+        if out and w["start"] < out[-1]["start"] + 0.04:
+            w["start"] = out[-1]["start"] + 0.04
+        w["end"] = max(w["end"], w["start"] + 0.04)
+        if out:
+            out[-1]["end"] = min(out[-1]["end"], w["start"])
+        out.append(w)
+    return out
+
+
+def held_end(words: list[dict], i: int, clip_end: float) -> float:
+    """Akhir tampil kata ke-i: sampai kata berikutnya mulai, atau ditahan HOLD detik kalau ada jeda."""
+    nxt = words[i + 1]["start"] if i + 1 < len(words) else clip_end
+    return min(max(words[i]["end"], min(words[i]["end"] + HOLD, nxt)), nxt, clip_end)
+
+
+def pop_events(words: list[dict], clip_start: float, clip_end: float, pos: tuple[int, int]) -> list[str]:
+    events = []
+    for i, w in enumerate(words):
+        st, en = max(w["start"], clip_start) - clip_start, held_end(words, i, clip_end) - clip_start
+        if en <= st:
+            continue
+        tags = f"{{\\an5\\pos({pos[0]},{pos[1]})\\fscx70\\fscy70\\t(0,80,\\fscx108\\fscy108)\\t(80,140,\\fscx100\\fscy100)}}"
+        events.append(f"Dialogue: 0,{ass_time(st)},{ass_time(en)},Pop,,0,0,0,,{tags}{clean(w['word'])}")
+    return events
+
+
+def line_groups(words: list[dict]) -> list[list[dict]]:
+    """Kalimat pendek: putus di jeda, tanda baca akhir, atau kalau sudah terlalu panjang."""
+    groups, cur = [], []
+    for w in words:
+        too_long = len(cur) >= LINE_WORDS or len(" ".join(clean(x["word"]) for x in cur + [w])) > LINE_CHARS
+        if cur and (too_long or w["start"] - cur[-1]["end"] > MAX_GAP):
+            groups.append(cur)
+            cur = []
+        cur.append(w)
+        if w["word"].strip()[-1:] in ".?!":
+            groups.append(cur)
+            cur = []
+    if cur:
+        groups.append(cur)
+    return groups
+
+
+def line_events(words: list[dict], clip_start: float, clip_end: float, pos: tuple[int, int]) -> list[str]:
+    events, idx = [], 0
+    for g in line_groups(words):
+        idx += len(g)
+        st = max(g[0]["start"], clip_start) - clip_start
+        en = held_end(words, idx - 1, clip_end) - clip_start
+        if en <= st:
+            continue
+        txt = " ".join(clean(w["word"]) for w in g)
+        tags = f"{{\\an5\\pos({pos[0]},{pos[1]})\\fad(60,0)}}"
+        events.append(f"Dialogue: 0,{ass_time(st)},{ass_time(en)},Line,,0,0,0,,{tags}{txt}")
+    return events
+
+
 def build_ass(words: list[dict], clip_start: float, clip_end: float, out_path: Path,
               chunk: int = 3, pos: tuple[int, int] = (540, 1180), title: str = "",
-              title_y: int = 70) -> Path:
-    """words: [{"word","start","end"}] dalam waktu absolut video."""
+              title_y: int = 70, style: str = "karaoke") -> Path:
+    """words: [{"word","start","end"}] dalam waktu absolut video. style: salah satu STYLES."""
     words = [w for w in words if w["end"] > clip_start and w["start"] < clip_end and clean(w["word"])]
+    words = no_overlap(words)
     events = [title_event(title, title_y)] if title.strip() else []
+    if style in ("pop", "standard", "none"):
+        if style == "pop":
+            events += pop_events(words, clip_start, clip_end, pos)
+        elif style == "standard":
+            events += line_events(words, clip_start, clip_end, pos)
+        out_path.write_text(ASS_HEADER + "\n".join(events) + "\n", encoding="utf-8")
+        return out_path
     for group in chunk_words(words, chunk):
         for j, w in enumerate(group):
             st = max(w["start"], clip_start) - clip_start
