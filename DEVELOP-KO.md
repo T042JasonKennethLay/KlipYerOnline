@@ -62,6 +62,7 @@ Keamanan: aplikasi hanya boleh memutar dan membuka file di `out/`. Link yang dib
 | 12 | **Caption "sorot"** | Meniru clip referensi: 1-2 baris huruf kapital, bagian yang sedang diucapkan kuning dan lebih besar, sisanya putih lebih kecil. Grup dua baris disorot per baris, grup satu baris per kata | Pilihan "Sorot 2 baris" / `--captions sorot` / di dialog Edit |
 | 13 | **Tampilan teks caption + jeda cut** | Font (7 font gratis di `fonts/`, file .ttf/.otf lain otomatis ikut), warna sorot (6 pilihan), ukuran, animasi masuk (grup baru miring 5° lalu lurus dalam 0,2 detik, seperti referensi), huruf kapital. Preview langsung di aplikasi dengan file font aslinya. Jeda yang disisakan di jump cut: rapat 0,06 s, sedang 0,12 s, longgar 0,25 s. Semua ikut tersimpan di `edit` sehingga render ulang memakai gaya yang sama | Bagian "Tampilan teks" dan "Jeda cut" / `--font --cap-color --cap-size --no-cap-motion --mixed-case --cut-pad` / di dialog Edit |
 | 14 | **Hapus project dan clip** | Hapus project (`out/<id>`, opsional juga cache audio/transkrip di `work/<id>`) atau satu clip (file + entri `clips.json`, nomor clip lain bergeser). Dialog konfirmasi sendiri dengan fokus awal di Batal. Ditolak selama ada job berjalan. Pemutar video dilepas dulu supaya Windows mengizinkan file dihapus. Clip yang sudah di-upload tetap ada di YouTube | Tombol "Hapus" di halaman project dan ikon tempat sampah di kartu clip / `python -m src.rerender <id> <n> --delete` |
+| 15 | **Judul yang rapi** | Aturan judul AI diganti dari gaya Gen Z (huruf kecil, wajib emoji) menjadi kalimat rapi: huruf kapital di awal, ejaan normal, emoji opsional (bawaannya tanpa). `proper_title` memastikan huruf pertama kapital apa pun jawaban AI-nya (judul yang diawali angka dibiarkan). Kunci cache refine/retitle kini ikut instruksinya, jadi aturan baru langsung berlaku saat video diproses ulang | Otomatis |
 
 ### Contoh hasil fitur 8
 
@@ -180,7 +181,8 @@ develop (tidak diubah)
      ├─ feat/ui-polish         (11)
      ├─ feat/caption-sorot     (12)
      ├─ feat/caption-look      (13)
-     └─ feat/delete-project    (14)
+     ├─ feat/delete-project    (14)
+     └─ feat/proper-titles     (15)
 ```
 
 Branch fitur dibuat berantai (masing-masing dari branch sebelumnya) karena hampir semuanya mengubah `pipeline.py`, lalu di-merge ke `develop-KO` berurutan dengan `--no-ff`. Belum ada yang di-push.
