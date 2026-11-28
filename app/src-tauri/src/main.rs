@@ -380,6 +380,9 @@ struct PipelineOpts {
     /// judul clip di bagian atas video
     #[serde(default = "yes")]
     title: bool,
+    /// catatan konteks dari AI di awal clip
+    #[serde(default = "yes")]
+    note: bool,
     /// zoom punch di momen punchline
     #[serde(default = "yes")]
     zoom: bool,
@@ -455,6 +458,9 @@ fn start_pipeline(app: AppHandle, state: State<'_, Option<Repo>>, jobs: State<'_
     }
     if !opts.title {
         args.push("--no-title".into());
+    }
+    if !opts.note {
+        args.push("--no-note".into());
     }
     if !opts.zoom {
         args.push("--no-zoom".into());
