@@ -58,6 +58,8 @@ Keamanan: aplikasi hanya boleh memutar dan membuka file di `out/`. Link yang dib
 | 8 | **Ringkasan + konteks video** | Bab bertimestamp (judul, ringkasan, 2 sampai 6 poin) dibuat sekalian saat scan, jadi tanpa panggilan LLM tambahan per bagian. Satu panggilan kecil untuk ringkasan keseluruhan. Refine melihat bab tiap kandidat: clip yang butuh satu fakta diberi catatan di layar (4 detik pertama), yang butuh lebih dari itu dibuang | Otomatis saat pipeline jalan dengan LLM (bukan mode cepat) / `python -m src.summary <url>` |
 | 9 | **Halaman Pengaturan** | API key Claude/Gemini dan model (disimpan ke `.env`, key tidak pernah ditampilkan lagi). Import `client_secret.json` (harus tipe Desktop app) dan `cookies.txt` ke `.secrets/`. Model whisper. Cek sistem: Python/.venv, ffmpeg, Node.js, GPU | Tombol "Pengaturan" atau klik chip status |
 | 10 | **Judul dan zoom bisa dimatikan** | Judul clip yang ditempel di atas video dan zoom punch di momen punchline sekarang opsional (default tetap menyala). Bisa juga dimatikan untuk clip yang sudah jadi lewat Edit | Toggle "Judul di video" dan "Zoom punchline" / `--no-title`, `--no-zoom` / di dialog Edit |
+| 11 | **Tampilan baru + logo KY** | Sidebar ala WhatsMonTrack dengan aksen hijau limau dari logo: penanda aktif yang bergeser, tombol pil, tombol kembali bulat, tab segmented, angka ringkasan di Beranda, halaman Project terpisah. Animasi lokal tanpa CDN: Lenis (scroll halus, mouse/trackpad saja), GSAP (angka menghitung naik, kartu muncul, progress bar), Motion (penanda aktif, toast, dialog). Semua mati kalau "kurangi animasi" aktif. Ikon app dibuat dari logo | Otomatis. `npm run vendor` menyalin ulang library, `npm run icon` membuat ulang ikon dari `app/icon.png` |
+| 12 | **Caption "sorot"** | Meniru clip referensi: 1-2 baris huruf kapital, bagian yang sedang diucapkan kuning dan lebih besar, sisanya putih lebih kecil. Grup dua baris disorot per baris, grup satu baris per kata | Pilihan "Sorot 2 baris" / `--captions sorot` / di dialog Edit |
 
 ### Contoh hasil fitur 8
 
@@ -172,7 +174,9 @@ develop (tidak diubah)
      ├─ feat/manual-ai         (5)
      ├─ feat/hook-intro        (6)
      ├─ feat/clip-edit         (7)
-     └─ feat/overlay-toggles   (10)
+     ├─ feat/overlay-toggles   (10)
+     ├─ feat/ui-polish         (11)
+     └─ feat/caption-sorot     (12)
 ```
 
 Branch fitur dibuat berantai (masing-masing dari branch sebelumnya) karena hampir semuanya mengubah `pipeline.py`, lalu di-merge ke `develop-KO` berurutan dengan `--no-ff`. Belum ada yang di-push.
@@ -194,6 +198,8 @@ Branch fitur dibuat berantai (masing-masing dari branch sebelumnya) karena hampi
 | Pipeline penuh video asli `cbHDLQhCnkM` (26 menit): `--quick --layout auto-track --captions pop --hook` | ✅ 2 clip dalam 338 s, face tracking aktif, render lewat stream |
 | Edit + render ulang clip asli | ✅ `clip_02_1142_v2.mp4`, edit salah ditolak `EDIT_INVALID` |
 | Render ulang `Z8-mdLbCa4k` clip 1 tanpa judul dan zoom | ✅ `clip_01_1310_v2.mp4`, frame detik 1 dan 10,5 sampai 11,5 dicek: tanpa judul, tanpa zoom |
+| Tampilan baru (Beranda, Project, detail project, Pengaturan) | ✅ dirender di Chrome headless dengan data project asli |
+| Caption sorot di clip asli (`clip_01_1310_v3.mp4`) | ✅ frame dicek visual |
 | **Belum dites** | Jalur LLM asli (fitur 8, catatan konteks, judul AI) karena belum ada API key. Kanvas blur di video asli. Alur AI manual end-to-end. Klik-klik UI aplikasi (Pengaturan, Edit, AI manual, kartu error) |
 
 ---

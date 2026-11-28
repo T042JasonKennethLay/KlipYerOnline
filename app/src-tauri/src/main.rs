@@ -424,7 +424,7 @@ fn start_pipeline(app: AppHandle, state: State<'_, Option<Repo>>, jobs: State<'_
     if let Some(l) = choice(opts.layout, &["auto", "auto-canvas", "auto-track", "canvas", "center", "track"], "layout")? {
         args.extend(["--layout".into(), l]);
     }
-    if let Some(c) = choice(opts.captions, &["karaoke", "pop", "standard", "none"], "caption")? {
+    if let Some(c) = choice(opts.captions, &["karaoke", "pop", "standard", "sorot", "none"], "caption")? {
         args.extend(["--captions".into(), c]);
     }
     if opts.hook {
@@ -556,7 +556,7 @@ fn start_rerender(app: AppHandle, state: State<'_, Option<Repo>>, jobs: State<'_
         return Err("Clip tidak valid".into());
     }
     if let Some(c) = edit.get("captions").and_then(Value::as_str) {
-        if !["karaoke", "pop", "standard", "none"].contains(&c) {
+        if !["karaoke", "pop", "standard", "sorot", "none"].contains(&c) {
             return Err("Gaya caption tidak dikenal".into());
         }
     }

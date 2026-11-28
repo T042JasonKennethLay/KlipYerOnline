@@ -4,6 +4,7 @@ Gaya (STYLES):
     karaoke   3 kata per layar, kata yang sedang diucapkan berwarna kuning (default)
     pop       satu kata besar per layar dengan pop, kata baru selalu kuning
     standard  kalimat pendek putih (sampai 6 kata), tanpa highlight
+    sorot     1-2 baris; bagian yang sedang diucapkan kuning dan lebih besar, sisanya putih kecil
     none      tanpa caption (judul tetap tampil)
 
 Semua gaya memakai aturan anti-overlap: akhir kata tidak boleh melewati awal kata berikutnya,
@@ -25,6 +26,7 @@ ScaledBorderAndShadow: yes
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Clip,{FONT},84,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,7,3,5,60,60,0,1
 Style: Pop,{FONT},118,&H0000FFFF,&H0000FFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,9,4,5,60,60,0,1
+Style: Sorot,{FONT},76,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,6,4,5,70,70,0,1
 Style: Line,{FONT},68,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,6,3,5,90,90,0,1
 Style: Note,{FONT},44,&H00FFFFFF,&H00FFFFFF,&H40000000,&H00000000,-1,0,0,0,100,100,0,0,3,12,0,8,110,110,0,1
 Style: Title,{FONT},62,&H00000000,&H00000000,&H00FFFFFF,&H00000000,-1,0,0,0,100,100,0,0,3,14,0,8,90,90,0,1
@@ -38,7 +40,7 @@ WHITE = "&HFFFFFF&"
 MAX_GAP = 1.0             # jeda lebih dari ini = chunk caption baru
 TITLE_SECS = 3.0          # judul tampil di awal clip, lalu hilang supaya tidak menutupi wajah
 NOTE_SECS = 4.0           # catatan konteks ("setelah kalah 5x...") sedikit lebih lama, perlu dibaca
-STYLES = ("karaoke", "pop", "standard", "none")
+STYLES = ("karaoke", "pop", "standard", "sorot", "none")
 HOLD = 0.35               # kata/kalimat terakhir sebelum jeda ditahan sebentar supaya sempat terbaca
 LINE_WORDS, LINE_CHARS = 6, 30
 
@@ -142,6 +144,82 @@ def line_events(words: list[dict], clip_start: float, clip_end: float, pos: tupl
     return events
 
 
+SOROT_YELLOW = "&H1FC3FF&"   # #FFC31F dalam BGR
+SOROT_DIM = 78               # skala (%) kata yang tidak sedang diucapkan
+SOROT_LINE_WORDS, SOROT_LINE_CHARS = 3, 16
+
+
+def sorot_groups(words: list[dict]) -> list[list[list[dict]]]:
+    """Kelompok tampil berisi 1-2 baris. Baris putus di koma, kalau sudah 3 kata atau 16 huruf;
+    kelompok putus di jeda panjang atau akhir kalimat."""
+    groups, lines, cur = [], [], []
+
+    def close_line():
+        nonlocal cur
+        if cur:
+            lines.append(cur)
+            cur = []
+
+    def close_group():
+        nonlocal lines
+        close_line()
+        if lines:
+            groups.append(lines)
+            lines = []
+
+    prev = None
+    for w in words:
+        if prev and w["start"] - prev["end"] > MAX_GAP:
+            close_group()
+        text = " ".join(clean(x["word"]) for x in cur + [w])
+        if cur and (len(cur) >= SOROT_LINE_WORDS or len(text) > SOROT_LINE_CHARS):
+            close_line()
+            if len(lines) == 2:
+                close_group()
+        cur.append(w)
+        tail = w["word"].strip()[-1:]
+        if tail in ".?!":
+            close_group()
+        elif tail == ",":
+            close_line()
+            if len(lines) == 2:
+                close_group()
+        prev = w
+    close_group()
+    return groups
+
+
+def sorot_events(words: list[dict], clip_start: float, clip_end: float, pos: tuple[int, int]) -> list[str]:
+    """Satu kelompok tetap di layar; yang disorot pindah. Kelompok satu baris disorot per kata,
+    kelompok dua baris per baris (seperti clip referensi)."""
+    events, done = [], 0
+    for lines in sorot_groups(words):
+        flat = [w for ln in lines for w in ln]
+        per_word = len(lines) == 1
+        units = [[w] for w in flat] if per_word else lines
+        last_idx = done + len(flat) - 1
+        done += len(flat)
+        for u, unit in enumerate(units):
+            st = max(unit[0]["start"], clip_start) - clip_start
+            en = (units[u + 1][0]["start"] if u + 1 < len(units) else held_end(words, last_idx, clip_end)) - clip_start
+            en = min(en, clip_end - clip_start)
+            if en <= st:
+                continue
+            active = {id(w) for w in unit}
+            rows = []
+            for ln in lines:
+                parts = []
+                for w in ln:
+                    if id(w) in active:
+                        parts.append(f"{{\\c{SOROT_YELLOW}\\fscx100\\fscy100}}{clean(w['word'])}")
+                    else:
+                        parts.append(f"{{\\c{WHITE}\\fscx{SOROT_DIM}\\fscy{SOROT_DIM}}}{clean(w['word'])}")
+                rows.append(" ".join(parts))
+            tags = f"{{\\an5\\pos({pos[0]},{pos[1]})}}"
+            events.append(f"Dialogue: 0,{ass_time(st)},{ass_time(en)},Sorot,,0,0,0,,{tags}" + "\\N".join(rows))
+    return events
+
+
 def build_ass(words: list[dict], clip_start: float, clip_end: float, out_path: Path,
               chunk: int = 3, pos: tuple[int, int] = (540, 1180), title: str = "",
               title_y: int = 70, style: str = "karaoke", note: str = "", note_y: int | None = None) -> Path:
@@ -152,9 +230,11 @@ def build_ass(words: list[dict], clip_start: float, clip_end: float, out_path: P
     events = [title_event(title, title_y)] if title.strip() else []
     if note.strip():
         events.append(note_event(note, note_y if note_y is not None else title_y + 120))
-    if style in ("pop", "standard", "none"):
+    if style in ("pop", "standard", "sorot", "none"):
         if style == "pop":
             events += pop_events(words, clip_start, clip_end, pos)
+        elif style == "sorot":
+            events += sorot_events(words, clip_start, clip_end, pos)
         elif style == "standard":
             events += line_events(words, clip_start, clip_end, pos)
         out_path.write_text(ASS_HEADER + "\n".join(events) + "\n", encoding="utf-8")

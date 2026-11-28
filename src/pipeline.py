@@ -338,7 +338,8 @@ def main() -> None:
                          "center = selalu crop tengah, track = selalu ikuti wajah")
     ap.add_argument("--captions", choices=CAPTION_STYLES, default="karaoke",
                     help="karaoke = 3 kata, kata aktif kuning (default), pop = satu kata besar, "
-                         "standard = kalimat pendek putih, none = tanpa caption")
+                         "standard = kalimat pendek putih, sorot = 1-2 baris, yang diucapkan kuning, "
+                         "none = tanpa caption")
     ap.add_argument("--hook", action="store_true",
                     help="putar momen punchline (3-4 s) duluan di awal clip, disambung kilatan putih")
     ap.add_argument("--no-title", action="store_true", help="tanpa judul clip di bagian atas video")
