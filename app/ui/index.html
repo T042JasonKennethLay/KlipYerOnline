@@ -4,29 +4,71 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>KlipYerOnline</title>
+  <link rel="icon" href="logo.png">
+  <link rel="stylesheet" href="vendor/lenis.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="topbar">
-    <button class="brand" id="home-btn" title="Beranda">
-      <span class="logo">K</span><span>KlipYerOnline</span>
-    </button>
-    <div class="top-right">
-      <button class="chips" id="chips" title="Buka Pengaturan"></button>
-      <button id="settings-btn" class="btn ghost small">Pengaturan</button>
+  <!-- Ikon (Lucide, ISC) -->
+  <svg class="sprite" aria-hidden="true">
+    <defs>
+      <symbol id="i-home" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+      <symbol id="i-grid" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></symbol>
+      <symbol id="i-gear" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.730l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.740l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+      <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+      <symbol id="i-panel-close" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/></symbol>
+      <symbol id="i-panel-open" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.690-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+      <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></symbol>
+      <symbol id="i-edit" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+      <symbol id="i-link" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+      <symbol id="i-scissors" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/></symbol>
+      <symbol id="i-film" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18"/><path d="M3 7.5h4"/><path d="M3 12h18"/><path d="M3 16.5h4"/><path d="M17 3v18"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/></symbol>
+      <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+      <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    </defs>
+  </svg>
+
+  <!-- Sidebar -->
+  <aside id="sidebar" class="sidebar">
+    <div class="sb-head">
+      <button class="brand" id="home-btn" title="Beranda">
+        <img class="logo" src="logo.png" alt=""><span class="brand-name">KlipYerOnline</span>
+      </button>
+      <button id="sb-collapse" class="icon-btn" aria-label="Ciutkan sidebar" title="Ciutkan sidebar">
+        <svg><use href="#i-panel-close"/></svg>
+      </button>
     </div>
-  </header>
+    <nav class="sb-nav" aria-label="Navigasi utama" data-lenis-prevent>
+      <span id="sb-ind" class="sb-ind" aria-hidden="true"></span>
+      <button class="nav-item" data-nav="home" title="Beranda"><svg><use href="#i-home"/></svg><span class="nav-label">Beranda</span></button>
+      <button class="nav-item" data-nav="projects" title="Project"><svg><use href="#i-grid"/></svg><span class="nav-label">Project</span><span id="nav-count" class="nav-count"></span></button>
+      <div class="sb-spacer"></div>
+      <button class="nav-item" data-nav="settings" id="settings-btn" title="Pengaturan"><svg><use href="#i-gear"/></svg><span class="nav-label">Pengaturan</span><span id="settings-dot" class="alert-dot" hidden></span></button>
+    </nav>
+  </aside>
 
-  <main>
-    <!-- Beranda: input link + job berjalan + daftar project -->
-    <section id="view-home">
-      <div class="hero">
-        <h1>Video panjang jadi <em>Shorts</em> siap upload</h1>
-        <p class="sub">Tempel link YouTube. AI mencari momen terbaik, memotong dari hook sampai punchline, lalu render 9:16 dengan caption.</p>
+  <main id="main">
+    <!-- Beranda: input link + job berjalan + ringkasan + project terbaru -->
+    <section id="view-home" class="view">
+      <header class="page-head">
+        <h1>Beranda</h1>
+        <button class="status-pill" id="chips" title="Status sistem. Klik untuk membuka Pengaturan"></button>
+      </header>
 
+      <div class="card create-card reveal">
+        <div class="card-head">
+          <h2>Buat clip baru</h2>
+          <p class="muted">Tempel link YouTube. AI mencari momen terbaik, memotong dari hook sampai punchline, lalu render 9:16 dengan caption.</p>
+        </div>
         <form id="job-form" class="linkbox" autocomplete="off">
           <input id="url" type="url" placeholder="https://www.youtube.com/watch?v=..." required spellcheck="false">
-          <button id="go" type="submit" class="btn primary">Buat clip</button>
+          <button id="go" type="submit" class="btn primary"><svg><use href="#i-scissors"/></svg><span id="go-label">Buat clip</span></button>
         </form>
 
         <div class="opts">
@@ -58,6 +100,8 @@
               <option value="none">Tanpa caption</option>
             </select>
           </label>
+        </div>
+        <div class="opts toggles">
           <label class="opt toggle" title="Hanya puncak sinyal, tanpa transkrip seluruh video. Lebih cepat, momen pelan bisa terlewat.">
             <input id="quick" type="checkbox"><span class="track"></span>Mode cepat
           </label>
@@ -81,39 +125,40 @@
       </div>
 
       <div id="manual-card" class="card manual-card" hidden>
-        <div class="err-head"><strong>Pilih momen dengan AI (tanpa API key)</strong>
-          <button id="mn-close" class="btn ghost small" aria-label="Tutup">✕</button></div>
+        <div class="card-top"><h2>Pilih momen dengan AI (tanpa API key)</h2>
+          <button id="mn-close" class="icon-btn" aria-label="Tutup"><svg><use href="#i-x"/></svg></button></div>
         <ol class="steps">
-          <li>Salin perintah ini. <button id="mn-copy" class="btn small">Salin perintah</button>
-            <span id="mn-count" class="muted small"></span></li>
-          <li>Buka chat AI, tempel, lalu kirim.
-            <button id="mn-gpt" class="btn ghost small">Buka ChatGPT</button>
-            <button id="mn-gemini" class="btn ghost small">Buka Gemini</button></li>
-          <li>Salin seluruh jawabannya dan tempel di sini.</li>
+          <li><span class="step-n">1</span><div><strong>Salin perintah ini</strong> <span id="mn-count" class="muted small"></span>
+            <div class="row"><button id="mn-copy" class="btn small"><svg><use href="#i-copy"/></svg>Salin perintah</button></div></div></li>
+          <li><span class="step-n">2</span><div><strong>Buka chat AI, tempel, lalu kirim</strong>
+            <div class="row"><button id="mn-gpt" class="btn small"><svg><use href="#i-link"/></svg>ChatGPT</button>
+            <button id="mn-gemini" class="btn small"><svg><use href="#i-link"/></svg>Gemini</button></div></div></li>
+          <li><span class="step-n">3</span><div><strong>Salin seluruh jawabannya dan tempel di sini</strong></div></li>
         </ol>
-        <textarea id="mn-answer" rows="7" placeholder='{"clips": [ ... ]}' spellcheck="false"></textarea>
-        <div class="row" style="margin-top:10px"><button id="mn-go" class="btn primary small">Buat clip</button></div>
+        <textarea id="mn-answer" rows="7" placeholder='{"clips": [ ... ]}' spellcheck="false" data-lenis-prevent></textarea>
+        <div class="row end"><button id="mn-go" class="btn primary"><svg><use href="#i-scissors"/></svg>Buat clip</button></div>
       </div>
 
-      <div id="err-card" class="err-card" role="alert" hidden>
-        <div class="err-head">
-          <strong id="err-title"></strong>
-          <button id="err-close" class="btn ghost small" aria-label="Tutup">✕</button>
+      <div id="err-card" class="card err-card" role="alert" hidden>
+        <div class="card-top">
+          <h2 id="err-title"></h2>
+          <button id="err-close" class="icon-btn" aria-label="Tutup"><svg><use href="#i-x"/></svg></button>
         </div>
         <p id="err-hint"></p>
-        <div class="err-actions">
-          <button id="err-settings" class="btn small" hidden>Buka Pengaturan</button>
-          <button id="err-log" class="btn ghost small">Lihat log</button>
+        <div class="row">
+          <button id="err-settings" class="btn small" hidden><svg><use href="#i-gear"/></svg>Buka Pengaturan</button>
+          <button id="err-log" class="btn small"><svg><use href="#i-terminal"/></svg>Lihat log</button>
         </div>
-        <details><summary>Detail teknis</summary><pre id="err-tech"></pre></details>
+        <details><summary>Detail teknis</summary><pre id="err-tech" data-lenis-prevent></pre></details>
       </div>
 
-      <div id="job" class="job" hidden>
+      <div id="job" class="card job" hidden>
         <img id="job-thumb" alt="">
         <div class="job-body">
           <div class="job-head">
             <span id="job-title" class="job-title">Memproses...</span>
-            <button id="cancel" class="btn ghost small">Batalkan</button>
+            <span id="job-pct" class="job-pct"></span>
+            <button id="cancel" class="btn small">Batalkan</button>
           </div>
           <div class="stages" id="stages"></div>
           <div class="bar"><div id="bar-fill"></div></div>
@@ -121,65 +166,100 @@
         </div>
       </div>
 
-      <div class="section-head">
-        <h2>Project</h2>
-        <button id="refresh" class="btn ghost small">Muat ulang</button>
+      <div class="kpis">
+        <div class="card kpi reveal"><span class="kpi-label">Project</span><span id="kpi-projects" class="kpi-value">0</span><span class="kpi-sub">video yang sudah diproses</span></div>
+        <div class="card kpi reveal"><span class="kpi-label">Clip</span><span id="kpi-clips" class="kpi-value">0</span><span class="kpi-sub">siap upload</span></div>
+        <div class="card kpi reveal"><span class="kpi-label">Total durasi</span><span id="kpi-dur" class="kpi-value">0:00</span><span class="kpi-sub">semua clip</span></div>
+        <div class="card kpi reveal"><span class="kpi-label">Di YouTube</span><span id="kpi-yt" class="kpi-value">0</span><span class="kpi-sub">clip sudah di-upload</span></div>
       </div>
+
+      <div class="section-head">
+        <h2>Project terbaru</h2>
+        <button class="btn small" data-nav="projects">Lihat semua</button>
+      </div>
+      <div id="recent" class="projects"></div>
+      <div id="empty" class="card empty-card" hidden>
+        <span class="empty-icon"><svg><use href="#i-film"/></svg></span>
+        <strong>Belum ada project</strong>
+        <span class="muted">Tempel link YouTube di atas untuk mulai.</span>
+      </div>
+    </section>
+
+    <!-- Semua project -->
+    <section id="view-projects" class="view" hidden>
+      <header class="page-head">
+        <h1>Project</h1>
+        <button id="refresh" class="btn"><svg><use href="#i-refresh"/></svg>Muat ulang</button>
+      </header>
       <div id="projects" class="projects"></div>
-      <p id="empty" class="empty" hidden>Belum ada project. Tempel link di atas untuk mulai.</p>
+      <div id="empty-all" class="card empty-card" hidden>
+        <span class="empty-icon"><svg><use href="#i-film"/></svg></span>
+        <strong>Belum ada project</strong>
+        <span class="muted">Project muncul di sini setelah clip pertama selesai.</span>
+      </div>
     </section>
 
     <!-- Detail project: grid clip 9:16 -->
-    <section id="view-project" hidden>
-      <div class="proj-head">
-        <button id="back" class="btn ghost small">← Kembali</button>
+    <section id="view-project" class="view" hidden>
+      <header class="page-head proj-head">
+        <button id="back" class="icon-btn round" aria-label="Kembali" title="Kembali"><svg><use href="#i-left"/></svg></button>
         <div class="proj-meta">
-          <h2 id="proj-title"></h2>
+          <h1 id="proj-title"></h1>
           <span id="proj-sub" class="muted"></span>
         </div>
         <div class="proj-actions">
-          <button id="proj-folder" class="btn ghost small">Buka folder</button>
-          <select id="privacy" title="Privasi upload">
-            <option value="private">Private</option>
-            <option value="unlisted">Unlisted</option>
-            <option value="public">Public</option>
-          </select>
-          <button id="upload-all" class="btn primary small">Upload semua</button>
+          <button id="proj-folder" class="btn"><svg><use href="#i-folder"/></svg>Buka folder</button>
+          <label class="select-pill" title="Privasi upload">
+            <select id="privacy">
+              <option value="private">Private</option>
+              <option value="unlisted">Unlisted</option>
+              <option value="public">Public</option>
+            </select>
+            <svg><use href="#i-down"/></svg>
+          </label>
+          <button id="upload-all" class="btn primary"><svg><use href="#i-upload"/></svg>Upload semua</button>
         </div>
-      </div>
-      <div class="tabs" role="tablist">
-        <button class="tab active" data-tab="clips" role="tab">Clip</button>
-        <button class="tab" data-tab="summary" role="tab">Ringkasan</button>
-        <button class="tab" data-tab="transcript" role="tab">Transkrip</button>
-        <input id="doc-search" class="doc-search" type="search" placeholder="Cari…" hidden>
+      </header>
+      <div class="toolbar">
+        <div class="segmented" role="tablist" id="tabs">
+          <span id="seg-thumb" class="seg-thumb" aria-hidden="true"></span>
+          <button class="tab active" data-tab="clips" role="tab">Clip</button>
+          <button class="tab" data-tab="summary" role="tab">Ringkasan</button>
+          <button class="tab" data-tab="transcript" role="tab">Transkrip</button>
+        </div>
+        <label class="search" id="doc-search-wrap" hidden>
+          <svg><use href="#i-search"/></svg>
+          <input id="doc-search" type="search" placeholder="Cari…">
+        </label>
       </div>
       <div id="clips" class="clips tab-panel" data-panel="clips"></div>
-      <div class="tab-panel doc" data-panel="summary" hidden>
+      <div class="tab-panel doc card" data-panel="summary" hidden>
         <p id="sum-overview" class="overview"></p>
         <div id="sum-chapters"></div>
       </div>
-      <div class="tab-panel doc" data-panel="transcript" hidden>
+      <div class="tab-panel doc card" data-panel="transcript" hidden>
         <div id="tr-rows" class="tr-rows"></div>
       </div>
     </section>
+
     <!-- Pengaturan: .env, .secrets/, dan pemeriksaan tools -->
-    <section id="view-settings" hidden>
-      <div class="proj-head">
-        <button class="btn ghost small back-home">← Kembali</button>
-        <div class="proj-meta"><h2>Pengaturan</h2>
-          <span class="muted">Disimpan di <code>.env</code> dan <code>.secrets/</code> pada folder repo. Keduanya tidak ikut di-commit.</span>
+    <section id="view-settings" class="view" hidden>
+      <header class="page-head">
+        <div>
+          <h1>Pengaturan</h1>
+          <p class="muted head-sub">Disimpan di <code>.env</code> dan <code>.secrets/</code> pada folder repo. Keduanya tidak ikut di-commit.</p>
         </div>
-      </div>
+      </header>
 
       <div class="set-grid">
-        <section class="card">
+        <section class="card reveal">
           <h3>AI pemilih clip</h3>
           <p class="muted small">Urutan dicoba: Claude, lalu Gemini, lalu heuristik (tanpa AI). API key tidak pernah ditampilkan lagi setelah disimpan.</p>
           <div class="field">
             <label for="k-anthropic">Claude API key <span class="state" data-key="ANTHROPIC_API_KEY"></span></label>
             <div class="row"><input id="k-anthropic" type="password" placeholder="sk-ant-..." autocomplete="off">
               <button class="btn small" data-save="ANTHROPIC_API_KEY" data-input="k-anthropic">Simpan</button>
-              <button class="btn ghost small" data-clear="ANTHROPIC_API_KEY">Hapus</button></div>
+              <button class="btn small quiet" data-clear="ANTHROPIC_API_KEY">Hapus</button></div>
           </div>
           <div class="field">
             <label for="m-claude">Model Claude</label>
@@ -190,7 +270,7 @@
             <label for="k-gemini">Gemini API key <span class="state" data-key="GEMINI_API_KEY"></span></label>
             <div class="row"><input id="k-gemini" type="password" placeholder="AIza..." autocomplete="off">
               <button class="btn small" data-save="GEMINI_API_KEY" data-input="k-gemini">Simpan</button>
-              <button class="btn ghost small" data-clear="GEMINI_API_KEY">Hapus</button></div>
+              <button class="btn small quiet" data-clear="GEMINI_API_KEY">Hapus</button></div>
             <p class="muted small">Ada free tier: aistudio.google.com → Get API key.</p>
           </div>
           <div class="field">
@@ -200,28 +280,28 @@
           </div>
         </section>
 
-        <section class="card">
+        <section class="card reveal">
           <h3>YouTube</h3>
           <div class="field">
             <label>Upload (OAuth <code>client_secret.json</code>, tipe Desktop app)</label>
             <p id="yt-state" class="muted small"></p>
             <div class="row">
-              <label class="btn small file-btn">Pilih file…<input id="f-client" type="file" accept=".json,application/json" hidden></label>
-              <button id="yt-logout" class="btn ghost small">Keluar akun YouTube</button>
+              <label class="btn small file-btn"><svg><use href="#i-upload"/></svg>Pilih file…<input id="f-client" type="file" accept=".json,application/json" hidden></label>
+              <button id="yt-logout" class="btn small quiet">Keluar akun YouTube</button>
             </div>
           </div>
           <div class="field">
             <label>cookies.txt (kalau YouTube minta verifikasi "bukan bot")</label>
             <p id="ck-state" class="muted small"></p>
             <div class="row">
-              <label class="btn small file-btn">Pilih file…<input id="f-cookies" type="file" accept=".txt,text/plain" hidden></label>
-              <button id="ck-clear" class="btn ghost small">Hapus cookies</button>
+              <label class="btn small file-btn"><svg><use href="#i-upload"/></svg>Pilih file…<input id="f-cookies" type="file" accept=".txt,text/plain" hidden></label>
+              <button id="ck-clear" class="btn small quiet">Hapus cookies</button>
             </div>
             <p class="muted small">Pakai akun YouTube <strong>cadangan</strong>, bukan akun utama. Ekspor dengan ekstensi "Get cookies.txt LOCALLY" saat membuka youtube.com.</p>
           </div>
         </section>
 
-        <section class="card">
+        <section class="card reveal">
           <h3>Transkrip</h3>
           <div class="field">
             <label for="m-whisper">Model whisper</label>
@@ -237,11 +317,11 @@
           </div>
         </section>
 
-        <section class="card">
+        <section class="card reveal">
           <h3>Sistem</h3>
           <ul id="sys-list" class="sys-list"></ul>
           <p class="muted small">Folder repo: <code id="sys-root"></code></p>
-          <button id="sys-recheck" class="btn ghost small">Periksa lagi</button>
+          <button id="sys-recheck" class="btn small"><svg><use href="#i-refresh"/></svg>Periksa lagi</button>
         </section>
       </div>
     </section>
@@ -249,14 +329,15 @@
 
   <!-- Log job (bisa dibuka kapan saja) -->
   <aside id="logs" class="logs collapsed">
-    <button id="logs-toggle" class="logs-toggle">Log <span id="logs-count"></span></button>
-    <pre id="logs-body"></pre>
+    <button id="logs-toggle" class="logs-toggle"><svg><use href="#i-terminal"/></svg>Log <span id="logs-count"></span>
+      <svg class="chev"><use href="#i-down"/></svg></button>
+    <pre id="logs-body" data-lenis-prevent></pre>
   </aside>
 
   <div id="edit-wrap" class="overlay" hidden>
-    <div class="card edit-card" role="dialog" aria-modal="true" aria-labelledby="ed-head">
-      <div class="err-head"><strong id="ed-head">Edit clip</strong>
-        <button id="ed-close" class="btn ghost small" aria-label="Tutup">✕</button></div>
+    <div class="card edit-card" role="dialog" aria-modal="true" aria-labelledby="ed-head" data-lenis-prevent>
+      <div class="card-top"><h2 id="ed-head">Edit clip</h2>
+        <button id="ed-close" class="icon-btn" aria-label="Tutup"><svg><use href="#i-x"/></svg></button></div>
       <div class="field">
         <label for="ed-title">Judul</label>
         <div class="row"><input id="ed-title" maxlength="100"></div>
@@ -270,7 +351,7 @@
           <option value="none">Tanpa caption</option>
         </select></div>
       </div>
-      <div class="row ed-toggles">
+      <div class="opts toggles left">
         <label class="opt toggle"><input id="ed-show-title" type="checkbox"><span class="track"></span>Judul di video</label>
         <label class="opt toggle"><input id="ed-zoom" type="checkbox"><span class="track"></span>Zoom punchline</label>
       </div>
@@ -279,22 +360,24 @@
         <textarea id="ed-lines" rows="12" spellcheck="false"></textarea>
         <p id="ed-info" class="muted small"></p>
       </div>
-      <div class="row"><button id="ed-go" class="btn primary small">Render ulang clip ini</button></div>
+      <div class="row end"><button id="ed-go" class="btn primary"><svg><use href="#i-refresh"/></svg>Render ulang clip ini</button></div>
     </div>
   </div>
 
-  <div id="toast" class="toast" hidden></div>
+  <div id="toast" class="toast" role="status" hidden></div>
 
   <template id="tpl-project">
-    <button class="project">
+    <button class="project reveal">
       <div class="thumb"><img alt="" loading="lazy"><span class="count"></span></div>
-      <div class="p-title"></div>
-      <div class="p-sub muted"></div>
+      <div class="p-body">
+        <div class="p-title"></div>
+        <div class="p-sub"></div>
+      </div>
     </button>
   </template>
 
   <template id="tpl-clip">
-    <article class="clip">
+    <article class="clip reveal">
       <div class="player">
         <video preload="metadata" controls playsinline></video>
         <span class="rank"></span>
@@ -302,20 +385,25 @@
       </div>
       <div class="c-body">
         <h3 class="c-title"></h3>
-        <div class="c-meta muted"></div>
+        <div class="c-meta"></div>
         <p class="c-reason"></p>
-        <details class="c-text"><summary>Transkrip</summary><p></p></details>
+        <details class="c-text"><summary>Transkrip</summary><p data-lenis-prevent></p></details>
         <div class="c-actions">
-          <button class="btn ghost small act-edit">Edit</button>
-          <button class="btn ghost small act-folder">Tampilkan file</button>
-          <button class="btn ghost small act-copy">Salin judul</button>
-          <button class="btn ghost small act-source">Sumber</button>
-          <button class="btn small act-upload">Upload</button>
+          <button class="icon-btn act-edit" aria-label="Edit clip" title="Edit judul dan caption"><svg><use href="#i-edit"/></svg></button>
+          <button class="icon-btn act-folder" aria-label="Tampilkan file" title="Tampilkan file"><svg><use href="#i-folder"/></svg></button>
+          <button class="icon-btn act-copy" aria-label="Salin judul" title="Salin judul"><svg><use href="#i-copy"/></svg></button>
+          <button class="icon-btn act-source" aria-label="Buka sumber di YouTube" title="Buka sumber di YouTube"><svg><use href="#i-link"/></svg></button>
+          <button class="btn small primary act-upload"><svg><use href="#i-upload"/></svg>Upload</button>
         </div>
       </div>
     </article>
   </template>
 
+  <script src="vendor/gsap.min.js"></script>
+  <script src="vendor/ScrollTrigger.min.js"></script>
+  <script src="vendor/lenis.min.js"></script>
+  <script src="vendor/motion.js"></script>
+  <script src="fx.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

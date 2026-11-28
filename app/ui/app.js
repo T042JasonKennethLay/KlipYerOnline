@@ -29,11 +29,12 @@ function ago(sec) {
 let toastTimer;
 function toast(msg, bad = false) {
   const t = $("toast");
+  const wasHidden = t.hidden;
   t.textContent = msg;
   t.className = "toast" + (bad ? " bad" : "");
-  t.hidden = false;
+  if (wasHidden) fx.enter(t);
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (t.hidden = true), bad ? 6000 : 2500);
+  toastTimer = setTimeout(() => fx.leave(t), bad ? 6000 : 2500);
 }
 
 async function call(cmd, args) {
@@ -61,6 +62,7 @@ async function loadStatus() {
     c.textContent = label;
     return c;
   }));
+  $("settings-dot").hidden = s.python_ok && s.ffmpeg;
   if (s.busy) showJob(s.busy.label, s.busy.kind);
   updateUploadButtons();
 }
@@ -74,7 +76,7 @@ function showJob(label, kind) {
   state.lastError = null;
   $("err-card").hidden = true;
   Object.assign(job, { stage: 0, pct: 2, durMin: 0 });
-  $("job").hidden = false;
+  if ($("job").hidden) fx.enter($("job"));
   const vid = kind === "pipeline" ? ytId(label) : label.split(" ")[1];
   $("job-title").textContent = kind === "upload" ? `Upload ke YouTube (${vid})`
     : kind === "rerender" ? `Render ulang clip ${label.split(" ")[2]}` : label;
@@ -92,7 +94,9 @@ function renderStages() {
     s.textContent = name;
     return s;
   }));
-  $("bar-fill").style.width = `${Math.min(job.pct, 100)}%`;
+  const pct = Math.min(job.pct, 100);
+  fx.bar($("bar-fill"), pct / 100);
+  $("job-pct").textContent = state.job?.kind === "pipeline" ? `${Math.round(pct)}%` : "";
 }
 
 // Tebak tahap dari baris log pipeline (src/pipeline.py, src/scan.py).
@@ -123,7 +127,7 @@ function trackProgress(line) {
 
 function setBusy(busy) {
   $("go").disabled = busy;
-  $("go").textContent = busy ? "Sedang jalan..." : "Buat clip";
+  $("go-label").textContent = busy ? "Sedang jalan..." : "Buat clip";
   updateUploadButtons();
 }
 
@@ -174,7 +178,7 @@ listen("job-done", async ({ payload }) => {
   const ok = payload.code === 0;
   const wasUpload = payload.kind === "upload";
   state.job = null;
-  $("job").hidden = true;
+  fx.leave($("job"));
   setBusy(false);
   appendLog(`--- selesai (kode ${payload.code ?? "dibatalkan"}) ---`, !ok);
   if (ok && state.manualPending) {     // fase 1 AI manual selesai: tampilkan prompt, tunggu jawaban
@@ -278,9 +282,15 @@ async function openEditor(p, n) {
   $("ed-lines").value = d.lines.join("\n");
   $("ed-info").textContent = `${d.lines.length} baris`;
   $("edit-wrap").hidden = false;
+  fx.enter($("edit-wrap").firstElementChild, "dialog");
+  fx.lock(true);
   $("ed-title").focus();
 }
-function closeEditor() { $("edit-wrap").hidden = true; state.editing = null; }
+function closeEditor() {
+  state.editing = null;
+  fx.lock(false);
+  fx.leave($("edit-wrap"), "dialog");
+}
 $("ed-close").addEventListener("click", closeEditor);
 $("edit-wrap").addEventListener("click", (e) => { if (e.target === $("edit-wrap")) closeEditor(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("edit-wrap").hidden) closeEditor(); });
@@ -304,25 +314,74 @@ $("ed-go").addEventListener("click", async () => {
 });
 
 // ---------- project ----------
-async function loadProjects() {
-  state.projects = await call("projects");
-  const grid = $("projects");
-  grid.replaceChildren(...state.projects.map((p) => {
-    const el = $("tpl-project").content.firstElementChild.cloneNode(true);
-    el.querySelector("img").src = thumb(p.video || p.id);
-    el.querySelector(".count").textContent = `${p.clips.length} clip`;
-    el.querySelector(".p-title").textContent = p.title || p.id;
-    el.querySelector(".p-sub").textContent = `${p.channel || ""} · ${ago(p.mtime)}`;
-    el.addEventListener("click", () => openProject(p.id));
-    return el;
-  }));
-  $("empty").hidden = state.projects.length > 0;
+const RECENT = 4;
+function projectCard(p) {
+  const el = $("tpl-project").content.firstElementChild.cloneNode(true);
+  el.querySelector("img").src = thumb(p.video || p.id);
+  el.querySelector(".count").textContent = `${p.clips.length} clip`;
+  el.querySelector(".p-title").textContent = p.title || p.id;
+  el.querySelector(".p-sub").textContent = `${p.channel || ""} · ${ago(p.mtime)}`;
+  el.addEventListener("click", () => openProject(p.id));
+  return el;
 }
 
-function show(view) {
-  for (const v of ["home", "project", "settings"]) $(`view-${v}`).hidden = view !== v;
-  window.scrollTo(0, 0);
+async function loadProjects() {
+  state.projects = await call("projects");
+  const ps = state.projects;
+  $("projects").replaceChildren(...ps.map(projectCard));
+  $("recent").replaceChildren(...ps.slice(0, RECENT).map(projectCard));
+  $("empty").hidden = $("empty-all").hidden = ps.length > 0;
+  $("nav-count").textContent = ps.length || "";
+  // ringkasan angka di Beranda
+  const clips = ps.flatMap((p) => p.clips);
+  fx.count($("kpi-projects"), ps.length);
+  fx.count($("kpi-clips"), clips.filter((c) => c.exists).length);
+  fx.count($("kpi-dur"), clips.reduce((a, c) => a + (c.duration || 0), 0), dur);
+  fx.count($("kpi-yt"), clips.filter((c) => c.youtube_id).length);
+  fx.reveal(document.querySelectorAll(".view:not([hidden]) .reveal"));
 }
+
+// ---------- navigasi ----------
+const NAV_OF = { home: "home", projects: "projects", project: "projects", settings: "settings" };
+function show(view) {
+  for (const v of ["home", "projects", "project", "settings"]) $(`view-${v}`).hidden = view !== v;
+  state.view = view;
+  markNav();
+  fx.toTop();
+  fx.reveal($(`view-${view}`).querySelectorAll(".reveal"));
+}
+function markNav() {
+  const cur = NAV_OF[state.view] || "home";
+  let target = null;
+  document.querySelectorAll(".sb-nav .nav-item").forEach((b) => {
+    const on = b.dataset.nav === cur;
+    b.classList.toggle("active", on);
+    if (on) { b.setAttribute("aria-current", "page"); target = b; } else b.removeAttribute("aria-current");
+  });
+  fx.slide($("sb-ind"), target, document.querySelector(".sb-nav"));
+}
+function navigate(where) {
+  state.current = null;
+  if (where === "settings") openSettings();
+  else show(where);
+}
+document.querySelectorAll("[data-nav]").forEach((b) => b.addEventListener("click", () => navigate(b.dataset.nav)));
+
+// sidebar bisa diciutkan, diingat antar sesi
+function setCollapsed(on) {
+  document.documentElement.classList.toggle("sb-collapsed", on);
+  const btn = $("sb-collapse");
+  btn.querySelector("use").setAttribute("href", on ? "#i-panel-open" : "#i-panel-close");
+  btn.title = on ? "Lebarkan sidebar" : "Ciutkan sidebar";
+  btn.setAttribute("aria-label", btn.title);
+  localStorage.setItem("klip-sb", on ? "1" : "0");
+}
+$("sb-collapse").addEventListener("click", () => {
+  setCollapsed(!document.documentElement.classList.contains("sb-collapsed"));
+  setTimeout(markNav, 220);     // posisi item berubah setelah transisi lebar
+});
+setCollapsed(localStorage.getItem("klip-sb") === "1");
+window.addEventListener("resize", () => markNav());
 
 function openProject(id) {
   const p = state.projects.find((x) => x.id === id);
@@ -335,15 +394,23 @@ function openProject(id) {
   updateUploadButtons();
   state.docs = { summary: undefined, transcript: undefined };
   $("doc-search").value = "";
-  selectTab("clips");
   show("project");
+  selectTab("clips");
 }
 
 // ---------- tab Ringkasan / Transkrip ----------
 function selectTab(name) {
-  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === name));
+  let active = null;
+  document.querySelectorAll(".tab").forEach((t) => {
+    const on = t.dataset.tab === name;
+    t.classList.toggle("active", on);
+    t.setAttribute("aria-selected", on);
+    if (on) active = t;
+  });
+  fx.slide($("seg-thumb"), active, $("tabs"), "x");
   document.querySelectorAll(".tab-panel").forEach((p) => (p.hidden = p.dataset.panel !== name));
-  $("doc-search").hidden = name === "clips";
+  $("doc-search-wrap").hidden = name === "clips";
+  fx.reveal(document.querySelectorAll(`.tab-panel[data-panel="${name}"], #clips .reveal`));
   state.tab = name;
   if (name !== "clips") loadDoc(name);
 }
@@ -483,7 +550,7 @@ function clipCard(p, c, n) {
   el.querySelector(".c-text p").textContent = c.text || "";
 
   el.querySelector(".act-edit").disabled = !c.edit;
-  el.querySelector(".act-edit").title = c.edit ? "" : "Clip lama: jalankan ulang pipeline untuk bisa diedit";
+  el.querySelector(".act-edit").title = c.edit ? "Edit judul dan caption" : "Clip lama: jalankan ulang pipeline untuk bisa diedit";
   el.querySelector(".act-edit").addEventListener("click", () => openEditor(p, n));
   el.querySelector(".act-folder").disabled = !c.exists;
   el.querySelector(".act-folder").addEventListener("click", () => call("open", { target: c.path }));
@@ -497,7 +564,8 @@ function clipCard(p, c, n) {
   if (c.youtube_id) {
     const a = document.createElement("button");
     a.className = "uploaded";
-    a.textContent = `✓ di YouTube (${c.youtube_privacy || "?"})`;
+    a.innerHTML = '<svg><use href="#i-check"/></svg>';
+    a.append(`di YouTube (${c.youtube_privacy || "?"})`);
     a.addEventListener("click", () => call("open", { target: `https://youtu.be/${c.youtube_id}` }));
     up.replaceWith(a);
   } else {
@@ -540,8 +608,8 @@ function confirmPublic() {
 
 $("upload-all").addEventListener("click", () => startUpload(null));
 $("proj-folder").addEventListener("click", () => state.current && call("open", { target: state.current.dir }));
-$("back").addEventListener("click", () => { state.current = null; show("home"); });
-$("home-btn").addEventListener("click", () => { state.current = null; show("home"); });
+$("back").addEventListener("click", () => navigate("projects"));
+$("home-btn").addEventListener("click", () => navigate("home"));
 $("refresh").addEventListener("click", loadProjects);
 
 // ---------- pengaturan ----------
@@ -623,7 +691,6 @@ $("yt-logout").addEventListener("click", async () => { await call("forget", { wh
 $("ck-clear").addEventListener("click", async () => { await call("forget", { what: "cookies" }); toast("cookies dihapus"); loadSettings(); });
 $("sys-recheck").addEventListener("click", async () => { await loadStatus(); renderSystem(); toast("Sudah diperiksa"); });
 
-$("settings-btn").addEventListener("click", openSettings);
 $("chips").addEventListener("click", openSettings);
 window.addEventListener("open-settings", openSettings);
 document.querySelectorAll(".back-home").forEach((b) => b.addEventListener("click", () => show("home")));
@@ -648,6 +715,8 @@ function saveOptions() {
 OPT_IDS.forEach((id) => $(id).addEventListener("change", saveOptions));
 
 // ---------- start ----------
+fx.initScroll();
 restoreOptions();
+show("home");
 loadStatus().catch(() => {});
 loadProjects().catch(() => {});
