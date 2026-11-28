@@ -395,6 +395,7 @@ function openProject(id) {
   const total = p.clips.reduce((a, c) => a + (c.duration || 0), 0);
   $("proj-sub").textContent = `${p.channel || ""} · ${p.clips.length} clip · total ${dur(total)} · ${ago(p.mtime)}`;
   $("clips").replaceChildren(...p.clips.map((c, i) => clipCard(p, c, i + 1)));
+  if (!p.clips.length) emptyDoc($("clips"), "Belum ada clip di project ini.");
   updateUploadButtons();
   state.docs = { summary: undefined, transcript: undefined };
   $("doc-search").value = "";
@@ -563,6 +564,7 @@ function clipCard(p, c, n) {
     toast("Judul disalin");
   });
   el.querySelector(".act-source").addEventListener("click", () => call("open", { target: c.link }));
+  el.querySelector(".act-delete").addEventListener("click", () => deleteClip(p, c, n, el));
 
   const up = el.querySelector(".act-upload");
   if (c.youtube_id) {
@@ -585,6 +587,11 @@ function updateUploadButtons() {
   document.querySelectorAll(".act-upload").forEach((b) => {
     b.disabled = !ready;
     b.title = state.status?.youtube ? "" : "Simpan .secrets/client_secret.json dulu (lihat README)";
+  });
+  // hapus ditolak selama ada job (file bisa sedang ditulis atau di-upload)
+  document.querySelectorAll(".act-delete, #proj-delete").forEach((b) => {
+    b.disabled = !!state.job;
+    b.title = state.job ? "Tunggu job yang sedang jalan selesai" : b.getAttribute("aria-label") || "";
   });
   const pending = state.current?.clips.some((c) => !c.youtube_id && c.exists);
   $("upload-all").disabled = !ready || !pending;
@@ -615,6 +622,90 @@ $("proj-folder").addEventListener("click", () => state.current && call("open", {
 $("back").addEventListener("click", () => navigate("projects"));
 $("home-btn").addEventListener("click", () => navigate("home"));
 $("refresh").addEventListener("click", loadProjects);
+
+// ---------- hapus project / clip ----------
+// Dialog sendiri: confirm() bawaan memblokir webview dan tidak bisa diberi gaya.
+let confirmDone = null;
+function askConfirm({ title, text, ok = "Hapus", check = null }) {
+  $("cf-title").textContent = title;
+  $("cf-text").textContent = text;
+  $("cf-ok").textContent = ok;
+  $("cf-check-wrap").hidden = !check;
+  if (check) {
+    $("cf-check-label").textContent = check;
+    $("cf-check").checked = true;
+  }
+  $("confirm-wrap").hidden = false;
+  fx.enter($("confirm-wrap").firstElementChild, "dialog");
+  fx.lock(true);
+  $("cf-cancel").focus();          // fokus awal di pilihan yang aman
+  return new Promise((resolve) => (confirmDone = resolve));
+}
+function closeConfirm(ok) {
+  if (!confirmDone) return;
+  const done = confirmDone;
+  confirmDone = null;
+  fx.lock(false);
+  fx.leave($("confirm-wrap"), "dialog");
+  done({ ok, checked: $("cf-check").checked });
+}
+$("cf-ok").addEventListener("click", () => closeConfirm(true));
+$("cf-cancel").addEventListener("click", () => closeConfirm(false));
+$("confirm-wrap").addEventListener("click", (e) => { if (e.target === $("confirm-wrap")) closeConfirm(false); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && confirmDone) closeConfirm(false); });
+
+// Pemutar video memegang file-nya; lepas dulu supaya Windows mengizinkan file dihapus.
+function releaseVideos(scope) {
+  scope.querySelectorAll("video").forEach((v) => {
+    v.pause();
+    v.removeAttribute("src");
+    v.load();
+  });
+}
+
+async function reopen(id) {
+  await loadProjects();
+  openProject(id);
+}
+
+$("proj-delete").addEventListener("click", async () => {
+  const p = state.current;
+  if (!p) return;
+  const r = await askConfirm({
+    title: "Hapus project ini?",
+    text: `"${p.title || p.id}" beserta ${p.clips.length} clip-nya dihapus permanen dari komputer. Clip yang sudah di-upload tetap ada di YouTube.`,
+    ok: "Hapus project",
+    check: "Hapus juga cache audio dan transkrip",
+  });
+  if (!r.ok) return;
+  releaseVideos($("clips"));
+  try {
+    await call("delete_project", { videoId: p.id, cache: r.checked });
+  } catch {
+    return reopen(p.id);
+  }
+  toast("Project dihapus");
+  await loadProjects();
+  navigate("projects");
+});
+
+async function deleteClip(p, c, n, card) {
+  const r = await askConfirm({
+    title: `Hapus clip #${n}?`,
+    text: `"${c.title || `Clip ${n}`}" dihapus permanen dari komputer.` +
+      (c.youtube_id ? " Video yang sudah di-upload tetap ada di YouTube." : ""),
+    ok: "Hapus clip",
+  });
+  if (!r.ok) return;
+  releaseVideos(card);
+  try {
+    await call("delete_clip", { videoId: p.id, n });
+  } catch {
+    return reopen(p.id);
+  }
+  toast("Clip dihapus");
+  await reopen(p.id);            // nomor clip setelahnya bergeser
+}
 
 // ---------- pengaturan ----------
 async function loadSettings() {

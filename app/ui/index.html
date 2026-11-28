@@ -31,6 +31,7 @@
       <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
       <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
       <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/></symbol>
     </defs>
   </svg>
 
@@ -217,6 +218,7 @@
           <span id="proj-sub" class="muted"></span>
         </div>
         <div class="proj-actions">
+          <button id="proj-delete" class="btn danger"><svg><use href="#i-trash"/></svg>Hapus</button>
           <button id="proj-folder" class="btn"><svg><use href="#i-folder"/></svg>Buka folder</button>
           <label class="select-pill" title="Privasi upload">
             <select id="privacy">
@@ -375,6 +377,21 @@
     </div>
   </div>
 
+  <div id="confirm-wrap" class="overlay" hidden>
+    <div class="card confirm-card" role="alertdialog" aria-modal="true" aria-labelledby="cf-title" aria-describedby="cf-text">
+      <span class="cf-icon"><svg><use href="#i-trash"/></svg></span>
+      <h2 id="cf-title"></h2>
+      <p id="cf-text" class="muted"></p>
+      <label id="cf-check-wrap" class="opt toggle cf-check" hidden>
+        <input id="cf-check" type="checkbox" checked><span class="track"></span><span id="cf-check-label"></span>
+      </label>
+      <div class="cf-actions">
+        <button id="cf-cancel" class="btn">Batal</button>
+        <button id="cf-ok" class="btn danger-solid">Hapus</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast" role="status" hidden></div>
 
   <template id="tpl-look">
@@ -430,6 +447,7 @@
           <button class="icon-btn act-folder" aria-label="Tampilkan file" title="Tampilkan file"><svg><use href="#i-folder"/></svg></button>
           <button class="icon-btn act-copy" aria-label="Salin judul" title="Salin judul"><svg><use href="#i-copy"/></svg></button>
           <button class="icon-btn act-source" aria-label="Buka sumber di YouTube" title="Buka sumber di YouTube"><svg><use href="#i-link"/></svg></button>
+          <button class="icon-btn act-delete" aria-label="Hapus clip" title="Hapus clip"><svg><use href="#i-trash"/></svg></button>
           <button class="btn small primary act-upload"><svg><use href="#i-upload"/></svg>Upload</button>
         </div>
       </div>
