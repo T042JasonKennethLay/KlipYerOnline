@@ -14,8 +14,8 @@ import warnings
 from pathlib import Path
 
 from src.boundaries import words_in
-from src.captions import STYLES as CAPTION_STYLES, build_ass
-from src.cuts import plan_keep, remap, remap_words, total
+from src.captions import SIZES as CAPTION_SIZES, STYLES as CAPTION_STYLES, Look, build_ass
+from src.cuts import PADS as CUT_PADS, plan_keep, remap, remap_words, total
 from src.ingest import (StreamSource, download_audio, download_section, grab_probe, load_or_fetch_metadata,
                         stream_source)
 from src.paths import out_dir, work_dir
@@ -197,10 +197,13 @@ def follow_face(src, s: float, e: float, keep) -> list[tuple[float, float]] | No
 
 def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effects: str = "all",
                 cuts: bool = True, layout_pref: str = "auto", captions: str = "karaoke",
-                hook: bool = False, version: int = 1, show_title: bool = True, zoom: bool = True) -> dict:
+                hook: bool = False, version: int = 1, show_title: bool = True, zoom: bool = True,
+                look: dict | None = None, cut_pad: str = "sedang") -> dict:
     """effects: "all" (SFX + zoom + lagu), "sfx" (tanpa lagu), atau "none".
     show_title: tempel judul clip di bagian atas video beberapa detik pertama.
     zoom: zoom punch di momen punchline (hanya kalau effects bukan "none").
+    look: tampilan teks caption (font, color, size, motion, upper; lihat src.captions.Look).
+    cut_pad: jeda yang disisakan di jump cut, salah satu CUT_PADS ("rapat", "sedang", "longgar").
     cuts: jump cut di jeda dan bagian diam (src.cuts).
     layout_pref: salah satu LAYOUTS. captions: gaya caption (src.captions.STYLES).
     hook: momen punchline diputar duluan (3-4 s) sebelum clip, disambung kilatan putih.
@@ -211,7 +214,9 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
     cap = work_dir(vid) / f"cap_{int(s * 100)}.ass"
     punch = plan.get("punchline")
     punch = punch if punch is not None and s <= punch <= e else None
-    keep = plan_keep(plan["words"], s, e, audio, punch) if cuts else [(0.0, e - s)]
+    look = Look.from_dict(look)
+    cut_pad = cut_pad if cut_pad in CUT_PADS else "sedang"
+    keep = plan_keep(plan["words"], s, e, audio, punch, CUT_PADS[cut_pad]) if cuts else [(0.0, e - s)]
     new_dur = total(keep)
     use_hook = hook and punch is not None and e - s >= HOOK_MIN_CLIP
     hook_span = (max(s, punch - HOOK_PRE), min(e, punch + HOOK_POST)) if use_hook else None
@@ -233,7 +238,8 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
         build_ass(remap_words(plan["words"], s, keep), s, s + new_dur, cap, pos=(540, cap_y),
                   title="" if with_hook else title,       # dengan hook, judul tampil di hook
                   title_y=title_y, style=captions, note=plan.get("note", ""),
-                  note_y=650 if layout == "cam" else None)     # cam: tepat di bawah panel kamera, tidak menutupi wajah
+                  note_y=650 if layout == "cam" else None,     # cam: tepat di bawah panel kamera, tidak menutupi wajah
+                  look=look)
         canvas = CANVAS_ZOOM if layout == "canvas" else None
         fx = None if effects == "none" else {
             "punch": remap(punch - s, keep) if punch is not None else None,
@@ -249,7 +255,7 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
             hs, he = hook_span
             hcap = work_dir(vid) / f"hookcap_{int(s * 100)}.ass"
             build_ass(words_in_span(plan["words"], hs, he), hs, he, hcap, pos=(540, cap_y),
-                      title=title, title_y=title_y, style=captions)
+                      title=title, title_y=title_y, style=captions, look=look)
             # tracking di hook: tahan posisi wajah saat punchline (hook pendek, kamera diam lebih enak)
             htrack = [(0.0, value_at(track, remap(punch - s, keep)))] if track else None
             hfx = None if effects == "none" else {"punch": punch - hs, "seed": int(s) + 1, "music": False,
@@ -281,13 +287,14 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
             "edit": {"words": [{"word": w["word"], "start": round(w["start"], 3), "end": round(w["end"], 3)}
                                for w in plan["words"]],
                      "effects": effects, "cuts": cuts, "layout": layout_pref, "captions": captions, "hook": hook,
-                     "show_title": show_title, "zoom": zoom}}
+                     "show_title": show_title, "zoom": zoom, "look": look.to_dict(), "cut_pad": cut_pad}}
 
 
 def run(url: str, top: int = 3, pool: int | None = None, effects: str = "all",
         quick: bool = False, cuts: bool = True, layout: str = "auto", captions: str = "karaoke",
         manual: bool = False, answer: str | None = None, hook: bool = False,
-        show_title: bool = True, zoom: bool = True) -> list[dict]:
+        show_title: bool = True, zoom: bool = True, look: dict | None = None,
+        cut_pad: str = "sedang") -> list[dict]:
     t0 = time.time()
     meta = load_or_fetch_metadata(url)
     log(f"{meta['title']} ({meta['channel']}, {fmt(meta['duration'])})")
@@ -298,7 +305,7 @@ def run(url: str, top: int = 3, pool: int | None = None, effects: str = "all",
     for i, p in enumerate(plans, 1):
         t = time.time()
         clips.append(render_clip(meta, p, i, cam_cache, audio, effects, cuts, layout, captions, hook,
-                                 show_title=show_title, zoom=zoom))
+                                 show_title=show_title, zoom=zoom, look=look, cut_pad=cut_pad))
         log(f"render clip {i}/{len(plans)}: {fmt(p['start'])}-{fmt(p['end'])} "
             f"via {clips[-1]['source']} ({time.time() - t:.0f} s)")
     summary = out_dir(meta["id"]) / "clips.json"
@@ -344,6 +351,13 @@ def main() -> None:
                     help="putar momen punchline (3-4 s) duluan di awal clip, disambung kilatan putih")
     ap.add_argument("--no-title", action="store_true", help="tanpa judul clip di bagian atas video")
     ap.add_argument("--no-zoom", action="store_true", help="tanpa zoom punch di momen punchline")
+    ap.add_argument("--font", help="font caption: nama family dari `python -m src.captions --fonts`")
+    ap.add_argument("--cap-color", help="warna sorot caption, #RRGGBB (bawaan #FFC31F)")
+    ap.add_argument("--cap-size", choices=list(CAPTION_SIZES), default="sedang", help="ukuran caption")
+    ap.add_argument("--no-cap-motion", action="store_true", help="caption tanpa animasi masuk")
+    ap.add_argument("--mixed-case", action="store_true", help="caption tidak dipaksa huruf kapital")
+    ap.add_argument("--cut-pad", choices=list(CUT_PADS), default="sedang",
+                    help="jeda yang disisakan di jump cut: rapat, sedang (bawaan), longgar")
     ap.add_argument("--manual", action="store_true",
                     help="tanpa API key: tulis prompt ke out/<id>/manual_prompt.txt untuk ChatGPT/Gemini, "
                          "lalu jalankan ulang dengan --answer <file jawaban>")
@@ -355,7 +369,10 @@ def main() -> None:
         answer = Path(args.answer).read_text(encoding="utf-8") if args.answer else None
         clips = run(args.url, args.top, args.pool, args.effects, args.quick, not args.no_cuts, args.layout,
                     args.captions, args.manual or answer is not None, answer, args.hook,
-                    not args.no_title, not args.no_zoom)
+                    not args.no_title, not args.no_zoom,
+                    {"font": args.font, "color": args.cap_color, "size": args.cap_size,
+                     "motion": not args.no_cap_motion, "upper": not args.mixed_case},
+                    args.cut_pad)
     except ManualPending as m:     # bukan error: aplikasi menampilkan prompt lalu menunggu jawaban
         log(f"prompt manual siap ({m.n} kandidat): {m.prompt_path}")
         print("KLIP_MANUAL " + json.dumps({"prompt": str(m.prompt_path), "candidates": m.n}), flush=True)

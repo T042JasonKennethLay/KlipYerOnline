@@ -383,6 +383,20 @@ struct PipelineOpts {
     /// zoom punch di momen punchline
     #[serde(default = "yes")]
     zoom: bool,
+    /// tampilan caption: font (family dari fonts/), warna sorot #RRGGBB, ukuran, animasi, huruf kapital
+    #[serde(default)]
+    font: Option<String>,
+    #[serde(default)]
+    cap_color: Option<String>,
+    #[serde(default)]
+    cap_size: Option<String>,
+    #[serde(default = "yes")]
+    cap_motion: bool,
+    #[serde(default = "yes")]
+    upper: bool,
+    /// jeda yang disisakan di jump cut
+    #[serde(default)]
+    cut_pad: Option<String>,
     /// AI manual: fase 1 tulis prompt, fase 2 (answer terisi) pakai jawaban yang ditempel
     #[serde(default)]
     manual: bool,
@@ -392,6 +406,15 @@ struct PipelineOpts {
 
 fn yes() -> bool {
     true
+}
+
+/// Nama font dari daftar `fonts`: huruf, angka, spasi, dan tanda hubung saja.
+fn valid_font(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 64 && name.chars().all(|c| c.is_ascii_alphanumeric() || c == ' ' || c == '-')
+}
+
+fn valid_color(c: &str) -> bool {
+    c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit())
 }
 
 /// Nilai pilihan dari UI dicocokkan ke daftar tetap sebelum jadi argumen CLI.
@@ -435,6 +458,30 @@ fn start_pipeline(app: AppHandle, state: State<'_, Option<Repo>>, jobs: State<'_
     }
     if !opts.zoom {
         args.push("--no-zoom".into());
+    }
+    if let Some(f) = opts.font.filter(|f| !f.is_empty()) {
+        if !valid_font(&f) {
+            return Err("Nama font tidak valid".into());
+        }
+        args.extend(["--font".into(), f]);
+    }
+    if let Some(c) = opts.cap_color.filter(|c| !c.is_empty()) {
+        if !valid_color(&c) {
+            return Err("Warna caption harus #RRGGBB".into());
+        }
+        args.extend(["--cap-color".into(), c]);
+    }
+    if let Some(s) = choice(opts.cap_size, &["kecil", "sedang", "besar"], "ukuran caption")? {
+        args.extend(["--cap-size".into(), s]);
+    }
+    if !opts.cap_motion {
+        args.push("--no-cap-motion".into());
+    }
+    if !opts.upper {
+        args.push("--mixed-case".into());
+    }
+    if let Some(p) = choice(opts.cut_pad, &["rapat", "sedang", "longgar"], "jeda jump cut")? {
+        args.extend(["--cut-pad".into(), p]);
     }
     if opts.manual || opts.answer.is_some() {
         args.push("--manual".into());
@@ -555,6 +602,13 @@ fn start_rerender(app: AppHandle, state: State<'_, Option<Repo>>, jobs: State<'_
     if !valid_id(&video_id) || n == 0 {
         return Err("Clip tidak valid".into());
     }
+    if let Some(look) = edit.get("look") {
+        let font_ok = look.get("font").and_then(Value::as_str).map_or(true, valid_font);
+        let color_ok = look.get("color").and_then(Value::as_str).map_or(true, valid_color);
+        if !font_ok || !color_ok {
+            return Err("Tampilan caption tidak valid".into());
+        }
+    }
     if let Some(c) = edit.get("captions").and_then(Value::as_str) {
         if !["karaoke", "pop", "standard", "sorot", "none"].contains(&c) {
             return Err("Gaya caption tidak dikenal".into());
@@ -569,6 +623,12 @@ fn start_rerender(app: AppHandle, state: State<'_, Option<Repo>>, jobs: State<'_
     let args = vec!["-m".into(), "src.rerender".into(), video_id.clone(), n.to_string(), "--edit".into(),
                     path.to_string_lossy().into_owned()];
     spawn_job(app, r, &jobs, "rerender", format!("edit {video_id} #{n}"), args)
+}
+
+/// Font caption yang tersedia di folder fonts/ (nama family untuk libass).
+#[tauri::command]
+fn fonts(state: State<'_, Option<Repo>>) -> Result<Value, String> {
+    py_json(repo(&state)?, &["src.captions", "--fonts"])
 }
 
 /// Prompt AI manual (out/<id>/manual_prompt.txt) untuk disalin ke ChatGPT/Gemini.
@@ -618,6 +678,8 @@ fn main() {
                 let out = r.root.join("out");
                 let _ = fs::create_dir_all(&out);
                 let _ = app.asset_protocol_scope().allow_directory(&out, true);
+                // font caption, untuk preview tampilan teks di aplikasi
+                let _ = app.asset_protocol_scope().allow_directory(r.root.join("fonts"), false);
             }
             Ok(())
         })
@@ -626,7 +688,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             status, start_pipeline, start_upload, cancel, projects, open,
             settings, set_env, save_client_secret, save_cookies, forget, project_doc, manual_prompt,
-            clip_lines, start_rerender
+            clip_lines, start_rerender, fonts
         ])
         .run(tauri::generate_context!())
         .expect("gagal menjalankan KlipYerOnline");

@@ -11,6 +11,7 @@ import numpy as np
 
 MIN_GAP = 0.5        # jeda lebih dari ini dipotong
 PAD = 0.12           # napas yang disisakan sebelum dan sesudah kata
+PADS = {"rapat": 0.06, "sedang": PAD, "longgar": 0.25}   # pilihan jeda yang disisakan di setiap potongan
 MIN_CUT = 0.25       # potongan lebih pendek dari ini tidak sepadan
 LOUD_OVER = 2.0      # dB di atas level omongan = ada kejadian penting, jangan dipotong
 HOP = 0.05           # resolusi analisis suara (detik)
@@ -55,8 +56,9 @@ def quiet_parts(a: float, b: float, db: np.ndarray | None, speech: float | None)
 
 
 def plan_keep(words: list[dict], start: float, end: float, audio: Path | None = None,
-              punch: float | None = None) -> list[tuple[float, float]]:
-    """Return potongan yang DISIMPAN [(a, b)] relatif ke awal clip. Satu potongan = tanpa cut."""
+              punch: float | None = None, pad: float = PAD) -> list[tuple[float, float]]:
+    """Return potongan yang DISIMPAN [(a, b)] relatif ke awal clip. Satu potongan = tanpa cut.
+    pad: jeda (detik) yang disisakan sebelum dan sesudah kata di setiap potongan."""
     dur = end - start
     ws = sorted(((w["start"] - start, w["end"] - start) for w in words
                  if w["end"] > start and w["start"] < end), key=lambda w: w[0])
@@ -72,7 +74,7 @@ def plan_keep(words: list[dict], start: float, end: float, audio: Path | None = 
     for (_, prev_end), (nxt_start, _) in zip(ws, ws[1:]):
         if nxt_start - prev_end <= MIN_GAP:
             continue
-        a, b = prev_end + PAD, nxt_start - PAD
+        a, b = prev_end + pad, nxt_start - pad
         if b - a < MIN_CUT:
             continue
         if punch is not None and a <= punch - start <= b:
