@@ -222,7 +222,10 @@ $("job-form").addEventListener("submit", async (e) => {
     hook: $("hook").checked,
     title: $("show-title").checked,
     zoom: $("zoom").checked,
+    cut_pad: $("cut-pad").value,
   };
+  const lk = looks.main.get();
+  Object.assign(opts, { font: lk.font, cap_color: lk.color, cap_size: lk.size, cap_motion: lk.motion, upper: lk.upper });
   try {
     await invoke("start_pipeline", { opts });
     state.lastOpts = opts;
@@ -279,6 +282,7 @@ async function openEditor(p, n) {
   $("ed-captions").value = d.captions || "karaoke";
   $("ed-show-title").checked = d.show_title !== false;
   $("ed-zoom").checked = d.zoom !== false;
+  looks.edit.set(d.look);
   $("ed-lines").value = d.lines.join("\n");
   $("ed-info").textContent = `${d.lines.length} baris`;
   $("edit-wrap").hidden = false;
@@ -303,7 +307,7 @@ $("ed-go").addEventListener("click", async () => {
   const lines = $("ed-lines").value.split("\n");
   if (lines.length !== ed.lines) return toast(`Jumlah baris harus ${ed.lines}`, true);
   const edit = { title: $("ed-title").value.trim(), captions: $("ed-captions").value, lines,
-                 show_title: $("ed-show-title").checked, zoom: $("ed-zoom").checked };
+                 show_title: $("ed-show-title").checked, zoom: $("ed-zoom").checked, look: looks.edit.get() };
   await call("start_rerender", { videoId: ed.videoId, n: ed.n, edit });
   closeEditor();
   $("logs-body").replaceChildren();
@@ -695,8 +699,113 @@ $("chips").addEventListener("click", openSettings);
 window.addEventListener("open-settings", openSettings);
 document.querySelectorAll(".back-home").forEach((b) => b.addEventListener("click", () => show("home")));
 
+// ---------- tampilan teks caption (font, warna, ukuran, animasi, kapital) + preview ----------
+const COLORS = [["#FFC31F", "Kuning"], ["#BCFF1A", "Hijau limau"], ["#FF4D4D", "Merah"],
+  ["#4DD2FF", "Biru"], ["#FF6AD5", "Pink"], ["#FFFFFF", "Putih"]];
+const LOOK_DEFAULT = { font: "Montserrat ExtraBold", color: "#FFC31F", size: "sedang", motion: true, upper: true };
+const SIZE_PX = { kecil: 21, sedang: 25, besar: 30 };
+const fontCss = {};     // family -> nama FontFace yang dimuat dari folder fonts/ (untuk preview)
+let fontList = [];
+
+function fillFonts(sel, want) {
+  const list = fontList.length ? fontList : [{ family: LOOK_DEFAULT.font }];
+  sel.replaceChildren(...list.map((f) => {
+    const o = document.createElement("option");
+    o.value = f.family;
+    o.textContent = f.family.replace(/ Regular$/, "");
+    return o;
+  }));
+  sel.value = list.some((f) => f.family === want) ? want : LOOK_DEFAULT.font;
+}
+
+function makeLook(mountId, onChange) {
+  const root = $("tpl-look").content.firstElementChild.cloneNode(true);
+  $(mountId).replaceChildren(root);
+  const q = (k) => root.querySelector(`[data-k="${k}"]`);
+  const sw = root.querySelector(".swatches");
+  sw.replaceChildren(...COLORS.map(([hex, label]) => {
+    const l = document.createElement("label");
+    l.className = "swatch";
+    l.title = label;
+    l.style.setProperty("--c", hex);
+    const r = document.createElement("input");
+    r.type = "radio";
+    r.name = `${mountId}-color`;
+    r.value = hex;
+    r.setAttribute("aria-label", label);
+    l.append(r);
+    return l;
+  }));
+  const api = {
+    get: () => ({
+      font: q("font").value || LOOK_DEFAULT.font,
+      color: sw.querySelector("input:checked")?.value || LOOK_DEFAULT.color,
+      size: q("size").value, motion: q("motion").checked, upper: q("upper").checked,
+    }),
+    set(v) {
+      v = { ...LOOK_DEFAULT, ...(v || {}) };
+      fillFonts(q("font"), v.font);
+      q("size").value = SIZE_PX[v.size] ? v.size : "sedang";
+      q("motion").checked = !!v.motion;
+      q("upper").checked = !!v.upper;
+      const r = [...sw.querySelectorAll("input")].find((x) => x.value === String(v.color).toUpperCase());
+      (r || sw.querySelector("input")).checked = true;
+      preview(false);
+    },
+    refreshFonts() {
+      fillFonts(q("font"), q("font").value || LOOK_DEFAULT.font);
+      preview(false);
+    },
+  };
+  function preview(animate = true) {
+    const v = api.get();
+    const lp = root.querySelector(".lp");
+    lp.style.fontFamily = fontCss[v.font] ? `"${fontCss[v.font]}", sans-serif` : "sans-serif";
+    lp.style.fontSize = `${SIZE_PX[v.size]}px`;
+    lp.style.textTransform = v.upper ? "uppercase" : "none";
+    lp.style.setProperty("--hl", v.color);
+    if (animate && v.motion) fx.tilt(lp);
+  }
+  root.addEventListener("change", () => {
+    preview();
+    onChange?.(api.get());
+  });
+  return api;
+}
+
+const looks = {
+  main: makeLook("look-main", (v) => localStorage.setItem("klip-look", JSON.stringify(v))),
+  edit: makeLook("look-edit"),
+};
+try { looks.main.set(JSON.parse(localStorage.getItem("klip-look") || "null")); } catch { looks.main.set(null); }
+looks.edit.set(null);
+
+// Font dari folder fonts/ repo: daftar dari Python (nama family untuk libass), file dimuat untuk preview.
+async function loadFonts() {
+  try {
+    fontList = (await invoke("fonts")).fonts || [];
+  } catch {
+    fontList = [];
+  }
+  const root = String(state.status?.root || "").replace(/^\\\\\?\\/, "");
+  await Promise.all(fontList.map(async (f, i) => {
+    if (!root) return;
+    try {
+      const face = new FontFace(`klip-font-${i}`, `url("${convertFileSrc(`${root}\\fonts\\${f.file}`)}")`);
+      document.fonts.add(await face.load());
+      fontCss[f.family] = `klip-font-${i}`;
+    } catch { /* preview memakai font cadangan */ }
+  }));
+  Object.values(looks).forEach((l) => l.refreshFonts());
+}
+
+// Jendela aplikasi, bukan halaman web: menu klik kanan browser hanya di kolom teks.
+document.addEventListener("contextmenu", (e) => {
+  if (!e.target.closest("input, textarea")) e.preventDefault();
+});
+
 // ---------- opsi clip diingat antar sesi ----------
-const OPT_IDS = ["top", "effects", "layout", "captions", "quick", "cuts", "manual", "hook", "show-title", "zoom"];
+const OPT_IDS = ["top", "effects", "layout", "captions", "quick", "cuts", "manual", "hook", "show-title", "zoom", "cut-pad"];
 function restoreOptions() {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem("klip-opts") || "{}"); } catch { /* data rusak: pakai bawaan */ }
@@ -718,5 +827,5 @@ OPT_IDS.forEach((id) => $(id).addEventListener("change", saveOptions));
 fx.initScroll();
 restoreOptions();
 show("home");
-loadStatus().catch(() => {});
+loadStatus().catch(() => {}).then(loadFonts);
 loadProjects().catch(() => {});

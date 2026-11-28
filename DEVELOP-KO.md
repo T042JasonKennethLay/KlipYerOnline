@@ -60,6 +60,7 @@ Keamanan: aplikasi hanya boleh memutar dan membuka file di `out/`. Link yang dib
 | 10 | **Judul dan zoom bisa dimatikan** | Judul clip yang ditempel di atas video dan zoom punch di momen punchline sekarang opsional (default tetap menyala). Bisa juga dimatikan untuk clip yang sudah jadi lewat Edit | Toggle "Judul di video" dan "Zoom punchline" / `--no-title`, `--no-zoom` / di dialog Edit |
 | 11 | **Tampilan baru + logo KY** | Sidebar ala WhatsMonTrack dengan aksen hijau limau dari logo: penanda aktif yang bergeser, tombol pil, tombol kembali bulat, tab segmented, angka ringkasan di Beranda, halaman Project terpisah. Animasi lokal tanpa CDN: Lenis (scroll halus, mouse/trackpad saja), GSAP (angka menghitung naik, kartu muncul, progress bar), Motion (penanda aktif, toast, dialog). Semua mati kalau "kurangi animasi" aktif. Ikon app dibuat dari logo | Otomatis. `npm run vendor` menyalin ulang library, `npm run icon` membuat ulang ikon dari `app/icon.png` |
 | 12 | **Caption "sorot"** | Meniru clip referensi: 1-2 baris huruf kapital, bagian yang sedang diucapkan kuning dan lebih besar, sisanya putih lebih kecil. Grup dua baris disorot per baris, grup satu baris per kata | Pilihan "Sorot 2 baris" / `--captions sorot` / di dialog Edit |
+| 13 | **Tampilan teks caption + jeda cut** | Font (7 font gratis di `fonts/`, file .ttf/.otf lain otomatis ikut), warna sorot (6 pilihan), ukuran, animasi masuk (grup baru miring 5° lalu lurus dalam 0,2 detik, seperti referensi), huruf kapital. Preview langsung di aplikasi dengan file font aslinya. Jeda yang disisakan di jump cut: rapat 0,06 s, sedang 0,12 s, longgar 0,25 s. Semua ikut tersimpan di `edit` sehingga render ulang memakai gaya yang sama | Bagian "Tampilan teks" dan "Jeda cut" / `--font --cap-color --cap-size --no-cap-motion --mixed-case --cut-pad` / di dialog Edit |
 
 ### Contoh hasil fitur 8
 
@@ -176,7 +177,8 @@ develop (tidak diubah)
      ├─ feat/clip-edit         (7)
      ├─ feat/overlay-toggles   (10)
      ├─ feat/ui-polish         (11)
-     └─ feat/caption-sorot     (12)
+     ├─ feat/caption-sorot     (12)
+     └─ feat/caption-look      (13)
 ```
 
 Branch fitur dibuat berantai (masing-masing dari branch sebelumnya) karena hampir semuanya mengubah `pipeline.py`, lalu di-merge ke `develop-KO` berurutan dengan `--no-ff`. Belum ada yang di-push.
@@ -200,6 +202,7 @@ Branch fitur dibuat berantai (masing-masing dari branch sebelumnya) karena hampi
 | Render ulang `Z8-mdLbCa4k` clip 1 tanpa judul dan zoom | ✅ `clip_01_1310_v2.mp4`, frame detik 1 dan 10,5 sampai 11,5 dicek: tanpa judul, tanpa zoom |
 | Tampilan baru (Beranda, Project, detail project, Pengaturan) | ✅ dirender di Chrome headless dengan data project asli |
 | Caption sorot di clip asli (`clip_01_1310_v3.mp4`) | ✅ frame dicek visual |
+| 7 font dirender libass, animasi miring, preview font di UI, render ulang clip asli dengan font/warna lain | ✅ |
 | **Belum dites** | Jalur LLM asli (fitur 8, catatan konteks, judul AI) karena belum ada API key. Kanvas blur di video asli. Alur AI manual end-to-end. Klik-klik UI aplikasi (Pengaturan, Edit, AI manual, kartu error) |
 
 ---

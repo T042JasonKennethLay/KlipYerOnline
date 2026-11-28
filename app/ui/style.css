@@ -373,6 +373,42 @@ code { font: 12px ui-monospace, Consolas, monospace; background: var(--raised); 
 .toast::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; }
 .toast.bad::before { background: var(--danger); }
 
+/* ---------- tampilan teks caption ---------- */
+.look {
+  display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 16px; margin-top: 16px; padding: 16px;
+  border-radius: 16px; background: rgba(255, 255, 255, .03); border: 1px solid var(--line-soft);
+}
+.look-head { font-size: 13px; font-weight: 600; }
+.look .opts { margin-top: 10px; }
+.swatches { display: flex; gap: 10px; margin-top: 14px; padding-left: 4px; }
+.swatch {
+  position: relative; width: 26px; height: 26px; border-radius: 50%; cursor: pointer;
+  background: var(--c); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .3); transition: transform .15s;
+}
+.swatch:hover { transform: scale(1.08); }
+.swatch input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.swatch:has(input:checked) { outline: 2px solid var(--text); outline-offset: 3px; }
+.swatch:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px; }
+.look-preview {
+  display: grid; place-items: center; min-height: 150px; border-radius: 14px; overflow: hidden;
+  background: radial-gradient(120% 90% at 50% 20%, #3a3f4a, #121318);
+}
+.lp {
+  display: flex; flex-direction: column; align-items: center; gap: 2px; line-height: 1.1; text-align: center;
+  color: #fff; font-weight: 800; letter-spacing: .01em;
+  text-shadow: 2px 0 0 #000, -2px 0 0 #000, 0 2px 0 #000, 0 -2px 0 #000, 1.5px 1.5px 0 #000, -1.5px -1.5px 0 #000,
+    1.5px -1.5px 0 #000, -1.5px 1.5px 0 #000, 2px 4px 6px rgba(0, 0, 0, .55);
+}
+.lp-hl { color: var(--hl, #ffc31f); }
+.lp-dim { font-size: .78em; }
+
+/* elemen kontrol aplikasi tidak ikut terseleksi saat klik-seret (teks konten tetap bisa disalin) */
+.sidebar, .btn, .icon-btn, .opt, .tab, .chip, .status-pill, .logs-toggle, .page-head h1, .kpi-label, .swatch { user-select: none; }
+
+@media (max-width: 980px) {
+  .look { grid-template-columns: 1fr; }
+}
+
 @media (max-width: 1100px) {
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .proj-head { flex-wrap: wrap; }

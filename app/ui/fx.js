@@ -121,5 +121,11 @@ const fx = (() => {
     });
   }
 
-  return { initScroll, lock, toTop, reveal, count, bar, slide, enter, leave, reduced };
+  /** Preview caption: masuk miring lalu lurus, sama seperti animasi di video. */
+  function tilt(el) {
+    if (!Motion || reduced()) return;
+    Motion.animate(el, { rotate: [5, 0], scale: [1.06, 1] }, { duration: 0.22, ease: [0.22, 1, 0.36, 1] });
+  }
+
+  return { initScroll, lock, toTop, reveal, count, bar, slide, enter, leave, tilt, reduced };
 })();
