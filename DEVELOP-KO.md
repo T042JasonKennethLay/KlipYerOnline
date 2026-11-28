@@ -64,6 +64,7 @@ Keamanan: aplikasi hanya boleh memutar dan membuka file di `out/`. Link yang dib
 | 14 | **Hapus project dan clip** | Hapus project (`out/<id>`, opsional juga cache audio/transkrip di `work/<id>`) atau satu clip (file + entri `clips.json`, nomor clip lain bergeser). Dialog konfirmasi sendiri dengan fokus awal di Batal. Ditolak selama ada job berjalan. Pemutar video dilepas dulu supaya Windows mengizinkan file dihapus. Clip yang sudah di-upload tetap ada di YouTube | Tombol "Hapus" di halaman project dan ikon tempat sampah di kartu clip / `python -m src.rerender <id> <n> --delete` |
 | 15 | **Judul yang rapi** | Aturan judul AI diganti dari gaya Gen Z (huruf kecil, wajib emoji) menjadi kalimat rapi: huruf kapital di awal, ejaan normal, emoji opsional (bawaannya tanpa). `proper_title` memastikan huruf pertama kapital apa pun jawaban AI-nya (judul yang diawali angka dibiarkan). Kunci cache refine/retitle kini ikut instruksinya, jadi aturan baru langsung berlaku saat video diproses ulang | Otomatis |
 | 16 | **Catatan konteks bisa dimatikan** | Kotak teks singkat dari AI di 4 detik pertama (fitur 8) sekarang punya toggle sendiri, terpisah dari judul. Di dialog Edit toggle-nya hanya muncul kalau clip memang punya catatan | Toggle "Catatan konteks" / `--no-note` / di dialog Edit |
+| 17 | **Facecam tidak memotong kepala** | Preset kotak kamera per channel hanya dipakai kalau seluruh wajah plus ruang kepala masuk (sebelumnya cukup titik tengah wajah, sehingga preset dari layout lain bisa memotong separuh kepala). Kotak otomatis diberi ruang lebih: 2x tinggi wajah, wajah di 42% dari atas (sebelumnya 1,6x dan 45%). Ini perubahan di `src/reframe.py` milik KY, perlu dibahas sebelum merge ke develop | Otomatis |
 
 ### Contoh hasil fitur 8
 
@@ -184,7 +185,8 @@ develop (tidak diubah)
      ├─ feat/caption-look      (13)
      ├─ feat/delete-project    (14)
      ├─ feat/proper-titles     (15)
-     └─ feat/note-toggle       (16)
+     ├─ feat/note-toggle       (16)
+     └─ fix/facecam-headroom   (17)
 ```
 
 Branch fitur dibuat berantai (masing-masing dari branch sebelumnya) karena hampir semuanya mengubah `pipeline.py`, lalu di-merge ke `develop-KO` berurutan dengan `--no-ff`. Belum ada yang di-push.
