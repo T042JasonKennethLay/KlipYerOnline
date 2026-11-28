@@ -33,4 +33,4 @@ Aplikasi mencari folder repo dengan naik dari lokasi `.exe` atau folder kerja sa
 | `ui/index.html`, `ui/style.css`, `ui/app.js` | Halaman: input link + opsi, progres job, daftar project, grid clip 9:16 |
 | `src-tauri/src/main.rs` | Perintah: `status`, `start_pipeline`, `start_upload`, `cancel`, `projects`, `open` |
 | `src-tauri/tauri.conf.json` | Jendela, CSP, asset protocol |
-| `icon.svg` | Sumber ikon (`npm run icon` untuk membuat ulang `src-tauri/icons/`) |
+| `icon.png` | Sumber ikon (logo KY 1024 px) (`npm run icon` untuk membuat ulang `src-tauri/icons/`) |
