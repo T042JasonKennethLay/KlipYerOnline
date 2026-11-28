@@ -57,17 +57,16 @@ For every candidate decide:
 - end: absolute second right after the payoff and the immediate reaction. Cut as soon as the
   energy drops.
 - punchline: absolute second of the single funniest or loudest beat (a sound effect goes there).
-- title: Shorts title in Gen Z internet humor, like the top clip channels (examples are given when
-  available). Lowercase and casual, 2 to 7 words, at most 45 characters. It is a gimmick, not a
-  summary: ironic, dramatic, or deadpan, and it makes people curious about the payoff. Patterns
-  that work: "bro thought he was him 💀", "he's cooked 💀🥀", "it's over for him 🥀",
-  "nah bro was NOT ready 😭", "-1000 aura 💀", "chat is this real 🥀", "pain. 🥀", a quoted line
-  from the clip like "\"i don't know him\" 💀💀", or "speed did kai dirty 😭😭". Use 💀 for
-  absurd or brutal moments and 🥀 (wilted rose) for losses, fails, sadness, or someone getting
-  humbled; 😭 and 🙏 also fit. One or two emojis at the end, one word in CAPS is fine.
-  The patterns are templates: never copy an example title word for word, every title must point
-  at something specific in this clip (a person, object, or line). Never use slurs or censored
-  slurs (like n****). No hashtags. Do not invent things that are not in the transcript.
+- title: Shorts title, 2 to 8 words, at most 50 characters. Write it properly: sentence case, so it
+  starts with a capital letter and the rest uses normal capitalization (names capitalized, never all
+  lowercase, never ALL CAPS). It is a hook, not a summary: specific and punchy, it makes people
+  curious about the payoff. Patterns that work: "He thought he was him", "It's over for him",
+  "Nobody was ready for this answer", "This is why you stay broke", or a quoted line from the clip
+  like "\"I don't know him\"". Emojis are optional and the default is none; use at most one, at the
+  end, only when it clearly adds something. The patterns are templates: never copy an example title
+  word for word, every title must point at something specific in this clip (a person, object, or
+  line). Never use slurs or censored slurs (like n****). No hashtags. Do not invent things that are
+  not in the transcript.
 - reason: one short sentence.
 - context: some candidates come with <video_context> (the chapter they are in and what happened just
   before). Use it to judge whether the clip stands on its own. If a stranger needs exactly one fact to
@@ -106,6 +105,16 @@ SCHEMA = {
     "required": ["clips"],
     "additionalProperties": False,
 }
+
+
+def proper_title(title: str) -> str:
+    """Rapikan judul dari AI: spasi tunggal, huruf pertama kapital (juga kalau diawali tanda kutip).
+    Sisanya dibiarkan, supaya nama dan singkatan (TK, M&A) tidak rusak."""
+    t = " ".join(str(title).split())
+    i = len(t) - len(t.lstrip("\"'“‘(«"))           # lewati tanda kutip pembuka saja
+    if i < len(t) and t[i].isalpha():                  # diawali angka ("10 juta"): biarkan
+        t = t[:i] + t[i].upper() + t[i + 1:]
+    return t
 
 
 def providers() -> list[str]:
@@ -184,7 +193,8 @@ def build_prompt(cands: list[dict]) -> str:
     from src.trends import title_examples
 
     examples = title_examples()
-    style = ("Titles of top performing streamer clip Shorts right now (style reference only, do not copy):\n"
+    style = ("Titles of top performing clip Shorts right now (hook ideas only: do not copy them, and ignore "
+             "their casing and emojis, the title rules above win):\n"
              + "\n".join(f"- {t}" for t in examples) + "\n\n") if examples else ""
     return (style + "Candidates (times are absolute seconds in the VOD):\n\n" + "\n\n".join(blocks)
             + "\n\nReturn one entry per candidate id.")
@@ -292,10 +302,10 @@ def ask_json(system: str, prompt: str, schema: dict, cache) -> tuple[dict | None
 RETITLE_SYSTEM = """You write the final titles for a batch of vertical short clips that will be posted on
 the same YouTube channel. You see every clip's transcript at once.
 
-Style: Gen Z internet humor like top streamer clip channels. Lowercase and casual, 2 to 7 words,
-at most 45 characters, a gimmick that makes people curious about the payoff instead of a summary.
-Ironic, dramatic, or deadpan. One or two emojis at the end: 💀 for absurd or brutal moments, 🥀 for
-losses, fails, sadness, or getting humbled, 😭 or 🙏 also fit. One word in CAPS is fine.
+Style: proper, clean titles. Sentence case: start with a capital letter, normal capitalization after
+that (names capitalized, never all lowercase, never ALL CAPS). 2 to 8 words, at most 50 characters,
+a hook that makes people curious about the payoff instead of a summary. Emojis are optional and the
+default is none; at most one, at the end, only when it clearly adds something.
 
 Hard rules:
 - Every title in the batch must be different, and no two may share the same phrase or template.
@@ -322,11 +332,11 @@ def retitle(video_id: str, clips: list[dict], context: str = "") -> list[dict]:
     blocks = [f"<clip id=\"{i}\" draft_title=\"{c.get('title', '')}\">\n{c.get('text', '')[:1200]}\n</clip>"
               for i, c in enumerate(clips)]
     prompt = (context + "\n\n" if context else "") + "\n\n".join(blocks) + "\n\nReturn one title per clip id."
-    key = hashlib.sha1(prompt.encode()).hexdigest()[:10]
+    key = hashlib.sha1((RETITLE_SYSTEM + prompt).encode()).hexdigest()[:10]   # aturan berubah = jawab ulang
     answer, _ = ask_json(RETITLE_SYSTEM, prompt, RETITLE_SCHEMA, work_dir(video_id) / f"retitle_{key}.json")
     if not answer:
         return clips
-    new = {a["id"]: a["title"].strip() for a in answer["titles"] if isinstance(a.get("id"), int)}
+    new = {a["id"]: proper_title(a["title"]) for a in answer["titles"] if isinstance(a.get("id"), int)}
     return [{**c, "title": new.get(i) or c.get("title", "")} for i, c in enumerate(clips)]
 
 
@@ -345,7 +355,7 @@ def apply_llm(video_id: str, cands: list[dict], answers: list[dict]) -> list[dic
         punch = float(a["punchline"]) if start <= a["punchline"] <= end else loud_peak(video_id, start, end)
         start, end = clamp_len(start, end, punch)
         out.append({**c, "start": round(start, 2), "end": round(end, 2), "punchline": round(punch, 2),
-                    "title": a["title"].strip(), "reason": a["reason"], "llm_score": a["score"],
+                    "title": proper_title(a["title"]), "reason": a["reason"], "llm_score": a["score"],
                     "note": (a.get("context") or "").strip()})
     return sorted(out, key=lambda c: (-c["llm_score"], -c["score"]))
 
@@ -368,7 +378,7 @@ MANUAL_MAX = 15     # kandidat per prompt manual: cukup pendek untuk chat gratis
 def manual_prompt(cands: list[dict], context: str = "") -> str:
     """Satu teks utuh untuk ditempel ke chat AI: instruksi, kandidat, dan format jawaban."""
     example = {"clips": [{"id": 0, "keep": True, "score": 8, "start": 1234.5, "end": 1258.0, "punchline": 1251.2,
-                          "title": "bro thought he was him 💀", "reason": "...", "context": ""}]}
+                          "title": "He thought he was him", "reason": "...", "context": ""}]}
     return (SYSTEM + "\n\n" + (context + "\n\n" if context else "") + build_prompt(cands[:MANUAL_MAX])
             + "\n\nAnswer with ONLY one JSON object, no other text, in exactly this shape "
               "(one entry per candidate id, keep=false for rejected ones):\n"
@@ -408,7 +418,7 @@ def parse_manual(text: str, n_cands: int) -> list[dict]:
         good.append({"id": c["id"], "keep": bool(c["keep"]), "score": int(c.get("score") or 5),
                      "start": start, "end": end,
                      "punchline": float(punch) if isinstance(punch, (int, float)) else (start + end) / 2,
-                     "title": str(c.get("title") or ""), "reason": str(c.get("reason") or "pilihan manual"),
+                     "title": proper_title(str(c.get("title") or "")), "reason": str(c.get("reason") or "pilihan manual"),
                      "context": str(c.get("context") or "")})
     if not good:
         raise ValueError("Tidak ada clip yang bisa dipakai: setiap clip butuh id, keep, start, dan end.")
@@ -436,7 +446,7 @@ def refine(video_id: str, cands: list[dict], context: str = "") -> tuple[list[di
     for i in range(0, len(cands), BATCH):
         part = cands[i:i + BATCH]
         prompt = (context + "\n\n" if context else "") + build_prompt(part)
-        key = hashlib.sha1(prompt.encode()).hexdigest()[:10]
+        key = hashlib.sha1((SYSTEM + prompt).encode()).hexdigest()[:10]       # aturan berubah = jawab ulang
         answer, name = ask_json(SYSTEM, prompt, SCHEMA, work_dir(video_id) / f"refine_{key}.json")
         if answer is None:
             out += heuristic(video_id, part)
