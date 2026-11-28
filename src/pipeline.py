@@ -289,7 +289,7 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
                                for w in plan["words"]],
                      "effects": effects, "cuts": cuts, "layout": layout_pref, "captions": captions, "hook": hook,
                      "show_title": show_title, "zoom": zoom, "look": look.to_dict(), "cut_pad": cut_pad,
-                     "show_note": show_note}}
+                     "show_note": show_note, "cam_box": cam_cache.get("box")}}
 
 
 def run(url: str, top: int = 3, pool: int | None = None, effects: str = "all",

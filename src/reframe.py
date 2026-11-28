@@ -44,32 +44,32 @@ def ensure_yunet() -> Path:
     return YUNET
 
 
-def detect_faces(video: Path, samples: int = 30) -> tuple[list[np.ndarray], int, int]:
+def detect_faces(video: Path, samples: int = 30) -> tuple[list[list[np.ndarray]], int, int]:
+    """Semua wajah per frame sampel: [[x, y, w, h], ...] untuk tiap frame yang terbaca."""
     import cv2
 
     cap = cv2.VideoCapture(str(video))
     n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     W, H = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
     det = cv2.FaceDetectorYN.create(str(ensure_yunet()), "", (W, H), score_threshold=0.7)
-    boxes = []
+    frames = []
     for i in np.linspace(0, max(n - 1, 0), samples).astype(int):
         cap.set(cv2.CAP_PROP_POS_FRAMES, int(i))
         ok, frame = cap.read()
         if not ok:
             continue
         _, faces = det.detect(frame)
-        if faces is not None and len(faces):
-            boxes.append(max(faces, key=lambda f: f[2] * f[3])[:4])
+        frames.append([f[:4] for f in faces] if faces is not None else [])
     cap.release()
-    return boxes, W, H
+    return frames, W, H
 
 
-HEADROOM = 0.35       # ruang di atas kotak wajah (rambut, headphone), dalam tinggi wajah
+HEADROOM = 0.45       # ruang di atas kotak wajah (rambut, headphone), dalam tinggi wajah
 
 
-def cam_box_from_face(face: np.ndarray, W: int, H: int, expand: float = 2.0,
-                      face_y: float = 0.42) -> tuple[int, int, int, int]:
-    """Kotak 1080:640 di sekitar wajah. Tinggi = expand x tinggi wajah, pusat wajah di 42% dari atas,
+def cam_box_from_face(face: np.ndarray, W: int, H: int, expand: float = 2.2,
+                      face_y: float = 0.45) -> tuple[int, int, int, int]:
+    """Kotak 1080:640 di sekitar wajah. Tinggi = expand x tinggi wajah, pusat wajah di 45% dari atas,
     jadi ada ruang untuk kepala (YuNet hanya menandai dahi sampai dagu)."""
     x, y, w, h = face
     cx, cy = x + w / 2, y + h / 2
@@ -81,17 +81,29 @@ def cam_box_from_face(face: np.ndarray, W: int, H: int, expand: float = 2.0,
     return x0, y0, int(cw) // 2 * 2, int(ch) // 2 * 2
 
 
-def stable_face(video: Path, samples: int = 30, min_hit: float = 0.5):
-    """Return (wajah median [x, y, w, h], W, H), atau (None, W, H) kalau tidak ada wajah yang konsisten."""
-    boxes, W, H = detect_faces(video, samples)
-    if len(boxes) < samples * min_hit:
+def stable_face(video: Path, samples: int = 30, min_hit: float = 0.4):
+    """Return (wajah median [x, y, w, h], W, H), atau (None, W, H) kalau tidak ada wajah yang konsisten.
+    Facecam = wajah yang paling sering muncul di TEMPAT YANG SAMA, bukan wajah terbesar: di game seperti
+    GTA, wajah karakter sering lebih besar dari facecam tapi posisinya berpindah-pindah."""
+    frames, W, H = detect_faces(video, samples)
+
+    def center(f):
+        return f[0] + f[2] / 2, f[1] + f[3] / 2
+
+    best: list = []
+    for cand in (f for fr in frames for f in fr):
+        cx, cy = center(cand)
+        hits = []
+        for fr in frames:
+            near = [f for f in fr if abs(center(f)[0] - cx) < cand[2] * 0.5 and abs(center(f)[1] - cy) < cand[3] * 0.5
+                    and 0.6 < f[3] / cand[3] < 1.6]
+            if near:
+                hits.append(min(near, key=lambda f: abs(center(f)[0] - cx) + abs(center(f)[1] - cy)))
+        if len(hits) > len(best):
+            best = hits
+    if len(best) < samples * min_hit:
         return None, W, H
-    arr = np.array(boxes)
-    med = np.median(arr, axis=0)
-    spread = np.median(np.abs(arr[:, :2] - med[:2]), axis=0)
-    if (spread > med[2:] * 0.5).any():
-        return None, W, H    # wajah pindah-pindah, berarti bukan facecam tetap
-    return med, W, H
+    return np.median(np.array(best), axis=0), W, H
 
 
 def detect_facecam(video: Path, samples: int = 30, min_hit: float = 0.5):
@@ -210,8 +222,9 @@ def preset_or_detect(video: Path | None, channel: str):
     if preset and face_inside(face, preset):
         return preset, "preset"
     box = cam_box_from_face(face, W, H)
-    if not preset:
-        save_preset(channel, box, "auto")
+    # tidak ada preset, atau preset dari layout lama yang memotong wajah: simpan yang baru, supaya clip
+    # yang wajahnya tidak terdeteksi (banyak gerak) jatuh ke kotak yang benar, bukan ke preset lama
+    save_preset(channel, box, "auto")
     return box, "auto"
 
 
