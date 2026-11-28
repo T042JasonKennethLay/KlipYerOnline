@@ -198,9 +198,10 @@ def follow_face(src, s: float, e: float, keep) -> list[tuple[float, float]] | No
 def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effects: str = "all",
                 cuts: bool = True, layout_pref: str = "auto", captions: str = "karaoke",
                 hook: bool = False, version: int = 1, show_title: bool = True, zoom: bool = True,
-                look: dict | None = None, cut_pad: str = "sedang") -> dict:
+                look: dict | None = None, cut_pad: str = "sedang", show_note: bool = True) -> dict:
     """effects: "all" (SFX + zoom + lagu), "sfx" (tanpa lagu), atau "none".
     show_title: tempel judul clip di bagian atas video beberapa detik pertama.
+    show_note: tampilkan catatan konteks dari AI (kotak gelap di 4 detik pertama) kalau ada.
     zoom: zoom punch di momen punchline (hanya kalau effects bukan "none").
     look: tampilan teks caption (font, color, size, motion, upper; lihat src.captions.Look).
     cut_pad: jeda yang disisakan di jump cut, salah satu CUT_PADS ("rapat", "sedang", "longgar").
@@ -237,7 +238,7 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
         with_hook = hook_span is not None and isinstance(src, StreamSource)
         build_ass(remap_words(plan["words"], s, keep), s, s + new_dur, cap, pos=(540, cap_y),
                   title="" if with_hook else title,       # dengan hook, judul tampil di hook
-                  title_y=title_y, style=captions, note=plan.get("note", ""),
+                  title_y=title_y, style=captions, note=plan.get("note", "") if show_note else "",
                   note_y=650 if layout == "cam" else None,     # cam: tepat di bawah panel kamera, tidak menutupi wajah
                   look=look)
         canvas = CANVAS_ZOOM if layout == "canvas" else None
@@ -287,14 +288,15 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
             "edit": {"words": [{"word": w["word"], "start": round(w["start"], 3), "end": round(w["end"], 3)}
                                for w in plan["words"]],
                      "effects": effects, "cuts": cuts, "layout": layout_pref, "captions": captions, "hook": hook,
-                     "show_title": show_title, "zoom": zoom, "look": look.to_dict(), "cut_pad": cut_pad}}
+                     "show_title": show_title, "zoom": zoom, "look": look.to_dict(), "cut_pad": cut_pad,
+                     "show_note": show_note}}
 
 
 def run(url: str, top: int = 3, pool: int | None = None, effects: str = "all",
         quick: bool = False, cuts: bool = True, layout: str = "auto", captions: str = "karaoke",
         manual: bool = False, answer: str | None = None, hook: bool = False,
         show_title: bool = True, zoom: bool = True, look: dict | None = None,
-        cut_pad: str = "sedang") -> list[dict]:
+        cut_pad: str = "sedang", show_note: bool = True) -> list[dict]:
     t0 = time.time()
     meta = load_or_fetch_metadata(url)
     log(f"{meta['title']} ({meta['channel']}, {fmt(meta['duration'])})")
@@ -305,7 +307,8 @@ def run(url: str, top: int = 3, pool: int | None = None, effects: str = "all",
     for i, p in enumerate(plans, 1):
         t = time.time()
         clips.append(render_clip(meta, p, i, cam_cache, audio, effects, cuts, layout, captions, hook,
-                                 show_title=show_title, zoom=zoom, look=look, cut_pad=cut_pad))
+                                 show_title=show_title, zoom=zoom, look=look, cut_pad=cut_pad,
+                                 show_note=show_note))
         log(f"render clip {i}/{len(plans)}: {fmt(p['start'])}-{fmt(p['end'])} "
             f"via {clips[-1]['source']} ({time.time() - t:.0f} s)")
     summary = out_dir(meta["id"]) / "clips.json"
@@ -350,6 +353,7 @@ def main() -> None:
     ap.add_argument("--hook", action="store_true",
                     help="putar momen punchline (3-4 s) duluan di awal clip, disambung kilatan putih")
     ap.add_argument("--no-title", action="store_true", help="tanpa judul clip di bagian atas video")
+    ap.add_argument("--no-note", action="store_true", help="tanpa catatan konteks dari AI di awal clip")
     ap.add_argument("--no-zoom", action="store_true", help="tanpa zoom punch di momen punchline")
     ap.add_argument("--font", help="font caption: nama family dari `python -m src.captions --fonts`")
     ap.add_argument("--cap-color", help="warna sorot caption, #RRGGBB (bawaan #FFC31F)")
@@ -372,7 +376,7 @@ def main() -> None:
                     not args.no_title, not args.no_zoom,
                     {"font": args.font, "color": args.cap_color, "size": args.cap_size,
                      "motion": not args.no_cap_motion, "upper": not args.mixed_case},
-                    args.cut_pad)
+                    args.cut_pad, not args.no_note)
     except ManualPending as m:     # bukan error: aplikasi menampilkan prompt lalu menunggu jawaban
         log(f"prompt manual siap ({m.n} kandidat): {m.prompt_path}")
         print("KLIP_MANUAL " + json.dumps({"prompt": str(m.prompt_path), "candidates": m.n}), flush=True)

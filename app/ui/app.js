@@ -221,6 +221,7 @@ $("job-form").addEventListener("submit", async (e) => {
     manual: $("manual").checked,
     hook: $("hook").checked,
     title: $("show-title").checked,
+    note: $("show-note").checked,
     zoom: $("zoom").checked,
     cut_pad: $("cut-pad").value,
   };
@@ -281,6 +282,8 @@ async function openEditor(p, n) {
   $("ed-title").value = d.title || "";
   $("ed-captions").value = d.captions || "karaoke";
   $("ed-show-title").checked = d.show_title !== false;
+  $("ed-show-note").checked = d.show_note !== false;
+  $("ed-note-wrap").hidden = !d.has_note;          // clip tanpa catatan: toggle tidak berguna
   $("ed-zoom").checked = d.zoom !== false;
   looks.edit.set(d.look);
   $("ed-lines").value = d.lines.join("\n");
@@ -307,7 +310,7 @@ $("ed-go").addEventListener("click", async () => {
   const lines = $("ed-lines").value.split("\n");
   if (lines.length !== ed.lines) return toast(`Jumlah baris harus ${ed.lines}`, true);
   const edit = { title: $("ed-title").value.trim(), captions: $("ed-captions").value, lines,
-                 show_title: $("ed-show-title").checked, zoom: $("ed-zoom").checked, look: looks.edit.get() };
+                 show_title: $("ed-show-title").checked, show_note: $("ed-show-note").checked, zoom: $("ed-zoom").checked, look: looks.edit.get() };
   await call("start_rerender", { videoId: ed.videoId, n: ed.n, edit });
   closeEditor();
   $("logs-body").replaceChildren();
@@ -896,7 +899,8 @@ document.addEventListener("contextmenu", (e) => {
 });
 
 // ---------- opsi clip diingat antar sesi ----------
-const OPT_IDS = ["top", "effects", "layout", "captions", "quick", "cuts", "manual", "hook", "show-title", "zoom", "cut-pad"];
+const OPT_IDS = ["top", "effects", "layout", "captions", "quick", "cuts", "manual", "hook", "show-title", "show-note",
+  "zoom", "cut-pad"];
 function restoreOptions() {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem("klip-opts") || "{}"); } catch { /* data rusak: pakai bawaan */ }
