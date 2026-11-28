@@ -64,6 +64,12 @@
           <label class="opt toggle" title="Momen punchline (3-4 detik) diputar duluan di awal clip, lalu kilatan putih">
             <input id="hook" type="checkbox"><span class="track"></span>Hook di awal
           </label>
+          <label class="opt toggle" title="Judul clip ditempel di bagian atas video beberapa detik pertama">
+            <input id="show-title" type="checkbox" checked><span class="track"></span>Judul di video
+          </label>
+          <label class="opt toggle" title="Zoom singkat di momen punchline (hanya kalau efek tidak Polos)">
+            <input id="zoom" type="checkbox" checked><span class="track"></span>Zoom punchline
+          </label>
           <label class="opt toggle" title="Tanpa API key: aplikasi membuat prompt, kamu salin ke ChatGPT/Gemini lalu tempel jawabannya">
             <input id="manual" type="checkbox"><span class="track"></span>AI manual
           </label>
@@ -263,6 +269,10 @@
           <option value="standard">Kalimat</option>
           <option value="none">Tanpa caption</option>
         </select></div>
+      </div>
+      <div class="row ed-toggles">
+        <label class="opt toggle"><input id="ed-show-title" type="checkbox"><span class="track"></span>Judul di video</label>
+        <label class="opt toggle"><input id="ed-zoom" type="checkbox"><span class="track"></span>Zoom punchline</label>
       </div>
       <div class="field">
         <label for="ed-lines">Teks caption (satu baris = satu potongan; ubah isinya, jangan tambah/hapus baris)</label>

@@ -216,6 +216,8 @@ $("job-form").addEventListener("submit", async (e) => {
     captions: $("captions").value,
     manual: $("manual").checked,
     hook: $("hook").checked,
+    title: $("show-title").checked,
+    zoom: $("zoom").checked,
   };
   try {
     await invoke("start_pipeline", { opts });
@@ -271,6 +273,8 @@ async function openEditor(p, n) {
   $("ed-head").textContent = `Edit clip #${n}`;
   $("ed-title").value = d.title || "";
   $("ed-captions").value = d.captions || "karaoke";
+  $("ed-show-title").checked = d.show_title !== false;
+  $("ed-zoom").checked = d.zoom !== false;
   $("ed-lines").value = d.lines.join("\n");
   $("ed-info").textContent = `${d.lines.length} baris`;
   $("edit-wrap").hidden = false;
@@ -288,7 +292,8 @@ $("ed-go").addEventListener("click", async () => {
   const ed = state.editing;
   const lines = $("ed-lines").value.split("\n");
   if (lines.length !== ed.lines) return toast(`Jumlah baris harus ${ed.lines}`, true);
-  const edit = { title: $("ed-title").value.trim(), captions: $("ed-captions").value, lines };
+  const edit = { title: $("ed-title").value.trim(), captions: $("ed-captions").value, lines,
+                 show_title: $("ed-show-title").checked, zoom: $("ed-zoom").checked };
   await call("start_rerender", { videoId: ed.videoId, n: ed.n, edit });
   closeEditor();
   $("logs-body").replaceChildren();
@@ -624,7 +629,7 @@ window.addEventListener("open-settings", openSettings);
 document.querySelectorAll(".back-home").forEach((b) => b.addEventListener("click", () => show("home")));
 
 // ---------- opsi clip diingat antar sesi ----------
-const OPT_IDS = ["top", "effects", "layout", "captions", "quick", "cuts", "manual", "hook"];
+const OPT_IDS = ["top", "effects", "layout", "captions", "quick", "cuts", "manual", "hook", "show-title", "zoom"];
 function restoreOptions() {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem("klip-opts") || "{}"); } catch { /* data rusak: pakai bawaan */ }

@@ -7,7 +7,8 @@ dalam rentang baris itu. Jadi salah ketik bisa dibetulkan tanpa merusak sinkroni
     python -m src.rerender <video_id> <nomor clip> --edit edit.json
     python -m src.rerender <video_id> <nomor clip> --lines      # cetak baris caption saat ini (JSON)
 
-edit.json: {"title": "...", "captions": "karaoke|pop|standard|none", "lines": ["baris 1", ...]}
+edit.json: {"title": "...", "captions": "karaoke|pop|standard|none", "lines": ["baris 1", ...],
+            "show_title": true|false, "zoom": true|false}
 Semua kunci opsional. Clip lama dihapus setelah clip baru jadi; catatan upload YouTube tetap disimpan.
 """
 import json
@@ -92,7 +93,9 @@ def rerender(video_id: str, n: int, edit: dict, log=print) -> dict:
     log(f"render ulang clip {n} (versi {version})")
     audio = download_audio(meta["url"], video_id)
     new = render_clip(meta, plan, n, {}, audio, ed["effects"], ed["cuts"], ed["layout"], captions,
-                      ed["hook"], version=version)
+                      ed["hook"], version=version,
+                      show_title=bool(edit.get("show_title", ed.get("show_title", True))),
+                      zoom=bool(edit.get("zoom", ed.get("zoom", True))))
     for k in ("youtube_id", "youtube_privacy"):
         if old.get(k):
             new[k] = old[k]
@@ -115,7 +118,9 @@ def main(argv: list[str]) -> None:
         clip = info["clips"][n - 1]
         words = (clip.get("edit") or {}).get("words")
         print(json.dumps({"lines": line_texts(words) if words else None, "title": clip["title"],
-                          "captions": (clip.get("edit") or {}).get("captions")}, ensure_ascii=False))
+                          "captions": (clip.get("edit") or {}).get("captions"),
+                          "show_title": (clip.get("edit") or {}).get("show_title", True),
+                          "zoom": (clip.get("edit") or {}).get("zoom", True)}, ensure_ascii=False))
         return
     edit = {}
     if "--edit" in argv:

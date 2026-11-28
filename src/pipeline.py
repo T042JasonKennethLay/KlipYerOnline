@@ -197,8 +197,10 @@ def follow_face(src, s: float, e: float, keep) -> list[tuple[float, float]] | No
 
 def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effects: str = "all",
                 cuts: bool = True, layout_pref: str = "auto", captions: str = "karaoke",
-                hook: bool = False, version: int = 1) -> dict:
+                hook: bool = False, version: int = 1, show_title: bool = True, zoom: bool = True) -> dict:
     """effects: "all" (SFX + zoom + lagu), "sfx" (tanpa lagu), atau "none".
+    show_title: tempel judul clip di bagian atas video beberapa detik pertama.
+    zoom: zoom punch di momen punchline (hanya kalau effects bukan "none").
     cuts: jump cut di jeda dan bagian diam (src.cuts).
     layout_pref: salah satu LAYOUTS. captions: gaya caption (src.captions.STYLES).
     hook: momen punchline diputar duluan (3-4 s) sebelum clip, disambung kilatan putih.
@@ -214,6 +216,7 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
     use_hook = hook and punch is not None and e - s >= HOOK_MIN_CLIP
     hook_span = (max(s, punch - HOOK_PRE), min(e, punch + HOOK_POST)) if use_hook else None
     hook_info: dict = {}
+    title = plan.get("title", "") if show_title else ""
 
     def render(src, offset: float) -> None:
         box = facecam(meta, src, s, cam_cache) if layout_pref.startswith("auto") else None
@@ -228,13 +231,13 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
         cap_y, title_y = text_positions(layout, size)
         with_hook = hook_span is not None and isinstance(src, StreamSource)
         build_ass(remap_words(plan["words"], s, keep), s, s + new_dur, cap, pos=(540, cap_y),
-                  title="" if with_hook else plan.get("title", ""),       # dengan hook, judul tampil di hook
+                  title="" if with_hook else title,       # dengan hook, judul tampil di hook
                   title_y=title_y, style=captions, note=plan.get("note", ""),
                   note_y=650 if layout == "cam" else None)     # cam: tepat di bawah panel kamera, tidak menutupi wajah
         canvas = CANVAS_ZOOM if layout == "canvas" else None
         fx = None if effects == "none" else {
             "punch": remap(punch - s, keep) if punch is not None else None,
-            "seed": int(s), "music": effects == "all"}
+            "seed": int(s), "music": effects == "all", "zoom": zoom}
         main_out = work_dir(vid) / f"main_{int(s * 100)}.mp4" if with_hook else out
         if isinstance(src, StreamSource):
             render_vertical(src, main_out, cap, box, s, e, fx=fx, keep=keep, canvas=canvas, track=track)
@@ -246,10 +249,11 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
             hs, he = hook_span
             hcap = work_dir(vid) / f"hookcap_{int(s * 100)}.ass"
             build_ass(words_in_span(plan["words"], hs, he), hs, he, hcap, pos=(540, cap_y),
-                      title=plan.get("title", ""), title_y=title_y, style=captions)
+                      title=title, title_y=title_y, style=captions)
             # tracking di hook: tahan posisi wajah saat punchline (hook pendek, kamera diam lebih enak)
             htrack = [(0.0, value_at(track, remap(punch - s, keep)))] if track else None
-            hfx = None if effects == "none" else {"punch": punch - hs, "seed": int(s) + 1, "music": False}
+            hfx = None if effects == "none" else {"punch": punch - hs, "seed": int(s) + 1, "music": False,
+                                                    "zoom": zoom}
             hook_out = work_dir(vid) / f"hook_{int(s * 100)}.mp4"
             render_vertical(src, hook_out, hcap, box, hs, he, fx=hfx, canvas=canvas, track=htrack)
             hook_info["duration"] = join_hook(hook_out, main_out, out)
@@ -276,12 +280,14 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
             # semua yang dibutuhkan src.rerender untuk membuat ulang clip ini setelah diedit
             "edit": {"words": [{"word": w["word"], "start": round(w["start"], 3), "end": round(w["end"], 3)}
                                for w in plan["words"]],
-                     "effects": effects, "cuts": cuts, "layout": layout_pref, "captions": captions, "hook": hook}}
+                     "effects": effects, "cuts": cuts, "layout": layout_pref, "captions": captions, "hook": hook,
+                     "show_title": show_title, "zoom": zoom}}
 
 
 def run(url: str, top: int = 3, pool: int | None = None, effects: str = "all",
         quick: bool = False, cuts: bool = True, layout: str = "auto", captions: str = "karaoke",
-        manual: bool = False, answer: str | None = None, hook: bool = False) -> list[dict]:
+        manual: bool = False, answer: str | None = None, hook: bool = False,
+        show_title: bool = True, zoom: bool = True) -> list[dict]:
     t0 = time.time()
     meta = load_or_fetch_metadata(url)
     log(f"{meta['title']} ({meta['channel']}, {fmt(meta['duration'])})")
@@ -291,7 +297,8 @@ def run(url: str, top: int = 3, pool: int | None = None, effects: str = "all",
     clips = []
     for i, p in enumerate(plans, 1):
         t = time.time()
-        clips.append(render_clip(meta, p, i, cam_cache, audio, effects, cuts, layout, captions, hook))
+        clips.append(render_clip(meta, p, i, cam_cache, audio, effects, cuts, layout, captions, hook,
+                                 show_title=show_title, zoom=zoom))
         log(f"render clip {i}/{len(plans)}: {fmt(p['start'])}-{fmt(p['end'])} "
             f"via {clips[-1]['source']} ({time.time() - t:.0f} s)")
     summary = out_dir(meta["id"]) / "clips.json"
@@ -334,6 +341,8 @@ def main() -> None:
                          "standard = kalimat pendek putih, none = tanpa caption")
     ap.add_argument("--hook", action="store_true",
                     help="putar momen punchline (3-4 s) duluan di awal clip, disambung kilatan putih")
+    ap.add_argument("--no-title", action="store_true", help="tanpa judul clip di bagian atas video")
+    ap.add_argument("--no-zoom", action="store_true", help="tanpa zoom punch di momen punchline")
     ap.add_argument("--manual", action="store_true",
                     help="tanpa API key: tulis prompt ke out/<id>/manual_prompt.txt untuk ChatGPT/Gemini, "
                          "lalu jalankan ulang dengan --answer <file jawaban>")
@@ -344,7 +353,8 @@ def main() -> None:
     try:
         answer = Path(args.answer).read_text(encoding="utf-8") if args.answer else None
         clips = run(args.url, args.top, args.pool, args.effects, args.quick, not args.no_cuts, args.layout,
-                    args.captions, args.manual or answer is not None, answer, args.hook)
+                    args.captions, args.manual or answer is not None, answer, args.hook,
+                    not args.no_title, not args.no_zoom)
     except ManualPending as m:     # bukan error: aplikasi menampilkan prompt lalu menunggu jawaban
         log(f"prompt manual siap ({m.n} kandidat): {m.prompt_path}")
         print("KLIP_MANUAL " + json.dumps({"prompt": str(m.prompt_path), "candidates": m.n}), flush=True)

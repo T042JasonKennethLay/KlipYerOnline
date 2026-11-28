@@ -57,6 +57,7 @@ Keamanan: aplikasi hanya boleh memutar dan membuka file di `out/`. Link yang dib
 | 7 | **Edit clip** | Ubah judul, gaya caption, dan teks caption, lalu render ulang hanya clip itu. Teks diedit per baris: jumlah kata sama = timestamp asli, berubah = waktu dibagi rata di baris itu. File baru diberi versi (`_v2`), file lama dihapus, catatan upload YouTube tetap | Tombol "Edit" / `python -m src.rerender <id> <n> --edit edit.json` |
 | 8 | **Ringkasan + konteks video** | Bab bertimestamp (judul, ringkasan, 2 sampai 6 poin) dibuat sekalian saat scan, jadi tanpa panggilan LLM tambahan per bagian. Satu panggilan kecil untuk ringkasan keseluruhan. Refine melihat bab tiap kandidat: clip yang butuh satu fakta diberi catatan di layar (4 detik pertama), yang butuh lebih dari itu dibuang | Otomatis saat pipeline jalan dengan LLM (bukan mode cepat) / `python -m src.summary <url>` |
 | 9 | **Halaman Pengaturan** | API key Claude/Gemini dan model (disimpan ke `.env`, key tidak pernah ditampilkan lagi). Import `client_secret.json` (harus tipe Desktop app) dan `cookies.txt` ke `.secrets/`. Model whisper. Cek sistem: Python/.venv, ffmpeg, Node.js, GPU | Tombol "Pengaturan" atau klik chip status |
+| 10 | **Judul dan zoom bisa dimatikan** | Judul clip yang ditempel di atas video dan zoom punch di momen punchline sekarang opsional (default tetap menyala). Bisa juga dimatikan untuk clip yang sudah jadi lewat Edit | Toggle "Judul di video" dan "Zoom punchline" / `--no-title`, `--no-zoom` / di dialog Edit |
 
 ### Contoh hasil fitur 8
 
@@ -170,7 +171,8 @@ develop (tidak diubah)
      ├─ feat/face-track        (4)
      ├─ feat/manual-ai         (5)
      ├─ feat/hook-intro        (6)
-     └─ feat/clip-edit         (7)
+     ├─ feat/clip-edit         (7)
+     └─ feat/overlay-toggles   (10)
 ```
 
 Branch fitur dibuat berantai (masing-masing dari branch sebelumnya) karena hampir semuanya mengubah `pipeline.py`, lalu di-merge ke `develop-KO` berurutan dengan `--no-ff`. Belum ada yang di-push.
@@ -191,6 +193,7 @@ Branch fitur dibuat berantai (masing-masing dari branch sebelumnya) karena hampi
 | Render video uji: kanvas blur, crop ikuti wajah + jump cut (17 s), hook + sambungan (3,5 + 17,07 - 0,2 = 20,37 s) | ✅ durasi pas, frame dicek visual |
 | Pipeline penuh video asli `cbHDLQhCnkM` (26 menit): `--quick --layout auto-track --captions pop --hook` | ✅ 2 clip dalam 338 s, face tracking aktif, render lewat stream |
 | Edit + render ulang clip asli | ✅ `clip_02_1142_v2.mp4`, edit salah ditolak `EDIT_INVALID` |
+| Render ulang `Z8-mdLbCa4k` clip 1 tanpa judul dan zoom | ✅ `clip_01_1310_v2.mp4`, frame detik 1 dan 10,5 sampai 11,5 dicek: tanpa judul, tanpa zoom |
 | **Belum dites** | Jalur LLM asli (fitur 8, catatan konteks, judul AI) karena belum ada API key. Kanvas blur di video asli. Alur AI manual end-to-end. Klik-klik UI aplikasi (Pengaturan, Edit, AI manual, kartu error) |
 
 ---

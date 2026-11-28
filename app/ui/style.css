@@ -297,3 +297,4 @@ code { font: 12px Consolas, monospace; background: var(--panel-2); padding: 1px 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+.ed-toggles { gap: 18px; margin: 2px 0 12px; }
