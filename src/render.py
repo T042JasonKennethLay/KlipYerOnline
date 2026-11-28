@@ -130,7 +130,7 @@ def render_vertical(src, out: Path, ass: Path | None = None,
     canvas: faktor zoom video depan untuk layout kanvas blur (None = crop biasa / facecam).
     track: titik kunci face tracking (t, pusat-x 0..1) dalam timeline clip SESUDAH jump cut.
 
-    fx: {"punch": detik relatif atau None, "seed": int, "music": bool} untuk SFX, zoom, dan lagu.
+    fx: {"punch": detik relatif atau None, "seed": int, "music": bool, "zoom": bool} untuk SFX, zoom, dan lagu.
         punch sudah dalam timeline setelah jump cut.
     keep: potongan yang disimpan [(a, b)] relatif ke awal clip (src.cuts). None = tanpa jump cut.
     """
@@ -146,7 +146,7 @@ def render_vertical(src, out: Path, ass: Path | None = None,
     zoom = ""
     if fx:
         from src.fx import audio_plan, zoom_filter
-        zoom = zoom_filter(fx.get("punch"))
+        zoom = zoom_filter(fx.get("punch")) if fx.get("zoom", True) else ""
     cut = keep is not None and len(keep) > 1
     pre = ""
     if cut:

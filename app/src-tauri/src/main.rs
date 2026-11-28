@@ -375,13 +375,23 @@ struct PipelineOpts {
     layout: Option<String>,
     #[serde(default)]
     captions: Option<String>,
-    /// AI manual: fase 1 tulis prompt, fase 2 (answer terisi) pakai jawaban yang ditempel
     #[serde(default)]
     hook: bool,
+    /// judul clip di bagian atas video
+    #[serde(default = "yes")]
+    title: bool,
+    /// zoom punch di momen punchline
+    #[serde(default = "yes")]
+    zoom: bool,
+    /// AI manual: fase 1 tulis prompt, fase 2 (answer terisi) pakai jawaban yang ditempel
     #[serde(default)]
     manual: bool,
     #[serde(default)]
     answer: Option<String>,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// Nilai pilihan dari UI dicocokkan ke daftar tetap sebelum jadi argumen CLI.
@@ -419,6 +429,12 @@ fn start_pipeline(app: AppHandle, state: State<'_, Option<Repo>>, jobs: State<'_
     }
     if opts.hook {
         args.push("--hook".into());
+    }
+    if !opts.title {
+        args.push("--no-title".into());
+    }
+    if !opts.zoom {
+        args.push("--no-zoom".into());
     }
     if opts.manual || opts.answer.is_some() {
         args.push("--manual".into());
