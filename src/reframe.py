@@ -64,9 +64,13 @@ def detect_faces(video: Path, samples: int = 30) -> tuple[list[np.ndarray], int,
     return boxes, W, H
 
 
-def cam_box_from_face(face: np.ndarray, W: int, H: int, expand: float = 1.6,
-                      face_y: float = 0.45) -> tuple[int, int, int, int]:
-    """Kotak 1080:640 di sekitar wajah. Tinggi = expand x tinggi wajah, wajah di 45% dari atas."""
+HEADROOM = 0.35       # ruang di atas kotak wajah (rambut, headphone), dalam tinggi wajah
+
+
+def cam_box_from_face(face: np.ndarray, W: int, H: int, expand: float = 2.0,
+                      face_y: float = 0.42) -> tuple[int, int, int, int]:
+    """Kotak 1080:640 di sekitar wajah. Tinggi = expand x tinggi wajah, pusat wajah di 42% dari atas,
+    jadi ada ruang untuk kepala (YuNet hanya menandai dahi sampai dagu)."""
     x, y, w, h = face
     cx, cy = x + w / 2, y + h / 2
     ch = min(h * expand, H)
@@ -97,9 +101,11 @@ def detect_facecam(video: Path, samples: int = 30, min_hit: float = 0.5):
 
 
 def face_inside(face, box) -> bool:
-    cx, cy = face[0] + face[2] / 2, face[1] + face[3] / 2
+    """Seluruh wajah plus ruang kepala di atasnya ada di dalam kotak. Cukup titik tengahnya saja tidak:
+    preset dari layout lain bisa memotong kepala (wajah masuk separuh)."""
+    fx, fy, fw, fh = face
     x, y, w, h = box
-    return x <= cx <= x + w and y <= cy <= y + h
+    return x <= fx and fx + fw <= x + w and y <= fy - HEADROOM * fh and fy + fh <= y + h
 
 
 # ---------- face tracking dinamis (video tanpa facecam tetap: IRL, just chatting, podcast) ----------
