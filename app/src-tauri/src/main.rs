@@ -625,6 +625,51 @@ fn start_rerender(app: AppHandle, state: State<'_, Option<Repo>>, jobs: State<'_
     spawn_job(app, r, &jobs, "rerender", format!("edit {video_id} #{n}"), args)
 }
 
+fn idle(jobs: &Jobs) -> Result<(), String> {
+    if jobs.0.lock().unwrap().is_some() {
+        return Err("Tunggu job yang sedang jalan selesai dulu".into());
+    }
+    Ok(())
+}
+
+/// Hapus project: out/<id> (clip, ringkasan, prompt) dan, kalau `cache`, work/<id> (audio, transkrip, cache AI).
+/// Clip yang sudah di-upload tetap ada di YouTube.
+#[tauri::command]
+fn delete_project(state: State<'_, Option<Repo>>, jobs: State<'_, Jobs>, video_id: String, cache: bool) -> Result<(), String> {
+    let r = repo(&state)?;
+    if !valid_id(&video_id) {
+        return Err("ID video tidak valid".into());
+    }
+    idle(&jobs)?;
+    let mut dirs = vec![r.root.join("out").join(&video_id)];
+    if cache {
+        dirs.push(r.root.join("work").join(&video_id));
+    }
+    for d in dirs {
+        if let Err(e) = fs::remove_dir_all(&d) {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                return Err(format!("Gagal menghapus {}: {e}. Tutup file atau folder yang masih terbuka lalu coba lagi.", d.display()));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Hapus satu clip (file mp4 + entrinya di clips.json). Nomor clip lain ikut bergeser.
+#[tauri::command]
+fn delete_clip(state: State<'_, Option<Repo>>, jobs: State<'_, Jobs>, video_id: String, n: u32) -> Result<Value, String> {
+    let r = repo(&state)?;
+    if !valid_id(&video_id) || n == 0 {
+        return Err("Clip tidak valid".into());
+    }
+    idle(&jobs)?;
+    let res = py_json(r, &["src.rerender", &video_id, &n.to_string(), "--delete"])?;
+    match res.get("error").and_then(Value::as_str) {
+        Some(e) => Err(e.to_string()),
+        None => Ok(res),
+    }
+}
+
 /// Font caption yang tersedia di folder fonts/ (nama family untuk libass).
 #[tauri::command]
 fn fonts(state: State<'_, Option<Repo>>) -> Result<Value, String> {
@@ -688,7 +733,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             status, start_pipeline, start_upload, cancel, projects, open,
             settings, set_env, save_client_secret, save_cookies, forget, project_doc, manual_prompt,
-            clip_lines, start_rerender, fonts
+            clip_lines, start_rerender, fonts, delete_project, delete_clip
         ])
         .run(tauri::generate_context!())
         .expect("gagal menjalankan KlipYerOnline");

@@ -6,6 +6,7 @@ dalam rentang baris itu. Jadi salah ketik bisa dibetulkan tanpa merusak sinkroni
 
     python -m src.rerender <video_id> <nomor clip> --edit edit.json
     python -m src.rerender <video_id> <nomor clip> --lines      # cetak baris caption saat ini (JSON)
+    python -m src.rerender <video_id> <nomor clip> --delete     # hapus clip (file + entri clips.json)
 
 edit.json: {"title": "...", "captions": "karaoke|pop|standard|none", "lines": ["baris 1", ...],
             "show_title": true|false, "zoom": true|false,
@@ -15,6 +16,7 @@ Semua kunci opsional. Clip lama dihapus setelah clip baru jadi; catatan upload Y
 import json
 import sys
 import warnings
+from pathlib import Path
 
 from src.paths import out_dir, work_dir
 
@@ -110,12 +112,36 @@ def rerender(video_id: str, n: int, edit: dict, log=print) -> dict:
     return new
 
 
+def delete_clip(video_id: str, n: int) -> dict:
+    """Hapus satu clip: file mp4 dulu (gagal kalau masih dipakai pemutar), baru entrinya di clips.json."""
+    path, info = load(video_id)
+    if not 1 <= n <= len(info["clips"]):
+        raise ValueError(f"Clip nomor {n} tidak ada.")
+    clip = info["clips"][n - 1]
+    name = Path(clip["file"]).name                  # hanya nama file di dalam out/<id>/
+    try:
+        (out_dir(video_id) / name).unlink(missing_ok=True)
+    except PermissionError as e:
+        raise ValueError("File clip masih dipakai program lain. Tutup pemutarnya lalu coba lagi.") from e
+    del info["clips"][n - 1]
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(path)
+    return {"deleted": name, "left": len(info["clips"])}
+
+
 def main(argv: list[str]) -> None:
     warnings.filterwarnings("ignore")
     if len(argv) < 3:
         print(__doc__)
         sys.exit(1)
     vid, n = argv[1], int(argv[2])
+    if "--delete" in argv:
+        try:
+            print(json.dumps(delete_clip(vid, n)))
+        except ValueError as e:
+            print(json.dumps({"error": str(e)}))
+        return
     if "--lines" in argv:
         _, info = load(vid)
         clip = info["clips"][n - 1]
@@ -128,7 +154,6 @@ def main(argv: list[str]) -> None:
         return
     edit = {}
     if "--edit" in argv:
-        from pathlib import Path
         edit = json.loads(Path(argv[argv.index("--edit") + 1]).read_text(encoding="utf-8"))
     try:
         rerender(vid, n, edit)
