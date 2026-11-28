@@ -97,7 +97,8 @@ def build_filter(ass: Path | None = None, cwd: Path | None = None,
         x, y, w, h = cam_box
         gx = game_crop_x(*src_size, cam_box)
         fc += (f"{src}split=2[a][b];"
-              f"[a]crop={w}:{h}:{x}:{y},scale={W}:{CAM_H},setsar=1[cam];"
+              # facecam di stream kecil (sekitar 340x200) lalu diperbesar 3x: lanczos + sedikit tajam
+              f"[a]crop={w}:{h}:{x}:{y},scale={W}:{CAM_H}:flags=lanczos,unsharp=5:5:0.7:5:5:0,setsar=1[cam];"
               f"[b]crop=ih*{W}/{GAME_H}:ih:{gx}:0,scale={W}:{GAME_H},setsar=1[game];"
               f"[cam][game]vstack=inputs=2[stack]")
     else:

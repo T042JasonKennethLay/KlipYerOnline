@@ -67,18 +67,57 @@ def detect_faces(video: Path, samples: int = 30) -> tuple[list[list[np.ndarray]]
 HEADROOM = 0.45       # ruang di atas kotak wajah (rambut, headphone), dalam tinggi wajah
 
 
-def cam_box_from_face(face: np.ndarray, W: int, H: int, expand: float = 2.2,
-                      face_y: float = 0.45) -> tuple[int, int, int, int]:
-    """Kotak 1080:640 di sekitar wajah. Tinggi = expand x tinggi wajah, pusat wajah di 45% dari atas,
-    jadi ada ruang untuk kepala (YuNet hanya menandai dahi sampai dagu)."""
+CAM_EXPAND = 1.9     # tinggi kotak = 1,9x tinggi wajah: wajah besar dan jelas di panel
+CAM_TOP = 0.6        # tepi atas kotak 0,6x tinggi wajah di atas dahi (rambut, headphone, sedikit gerak)
+
+
+def cam_box_from_face(face: np.ndarray, W: int, H: int, expand: float = CAM_EXPAND, top: float = CAM_TOP,
+                      top_limit: int | None = None) -> tuple[int, int, int, int]:
+    """Kotak 1080:640 di sekitar wajah, diukur dari atas kepala (YuNet hanya menandai dahi sampai dagu).
+    top_limit: tepi atas facecam di stream (lihat cam_top); kotak tidak naik melewatinya supaya overlay
+    stream di atas kamera (angka follower, nama) tidak ikut masuk."""
     x, y, w, h = face
-    cx, cy = x + w / 2, y + h / 2
+    cx = x + w / 2
     ch = min(h * expand, H)
     cw = min(ch * CAM_ASPECT, W)
     ch = cw / CAM_ASPECT
+    y0 = y - top * h
+    if top_limit is not None:
+        y0 = max(y0, top_limit)
     x0 = int(np.clip(cx - cw / 2, 0, W - cw)) // 2 * 2
-    y0 = int(np.clip(cy - ch * face_y, 0, H - ch)) // 2 * 2
+    y0 = int(np.clip(y0, 0, H - ch)) // 2 * 2
     return x0, y0, int(cw) // 2 * 2, int(ch) // 2 * 2
+
+
+def cam_top(video: Path, face, samples: int = 15) -> int | None:
+    """Baris tepi atas facecam: garis mendatar paling tajam di atas kepala pada frame MEDIAN
+    (overlay stream diam, orangnya bergerak, jadi tepi yang bertahan di median adalah bingkai kamera).
+    None kalau tidak ada tepi yang jelas (misalnya kamera layar penuh)."""
+    import cv2
+
+    cap = cv2.VideoCapture(str(video))
+    n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    grays = []
+    for i in np.linspace(0, max(n - 1, 0), samples).astype(int):
+        cap.set(cv2.CAP_PROP_POS_FRAMES, int(i))
+        ok, frame = cap.read()
+        if ok:
+            grays.append(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY))
+    cap.release()
+    if len(grays) < 3:
+        return None
+    med = np.median(np.stack(grays), axis=0).astype(np.float32)
+    x, y, w, h = (int(v) for v in face)
+    x0, x1 = max(x - w, 0), min(x + 2 * w, med.shape[1])
+    lo, hi = max(int(y - 1.3 * h), 1), max(int(y - 0.15 * h), 2)
+    if hi <= lo:
+        return None
+    diff = np.abs(np.diff(med[:, x0:x1], axis=0)).mean(axis=1)     # diff[r] = beda baris r dan r+1
+    region = diff[lo:hi]
+    r = int(np.argmax(region))
+    if region[r] < max(18.0, 3 * float(np.median(region))):
+        return None
+    return lo + r + 3                                              # sedikit di bawah garis bingkai
 
 
 def stable_face(video: Path, samples: int = 30, min_hit: float = 0.4):
@@ -109,7 +148,7 @@ def stable_face(video: Path, samples: int = 30, min_hit: float = 0.4):
 def detect_facecam(video: Path, samples: int = 30, min_hit: float = 0.5):
     """Return (x, y, w, h) area facecam, atau None kalau tidak ada wajah yang konsisten."""
     face, W, H = stable_face(video, samples, min_hit)
-    return None if face is None else cam_box_from_face(face, W, H)
+    return None if face is None else cam_box_from_face(face, W, H, top_limit=cam_top(video, face))
 
 
 def face_inside(face, box) -> bool:
@@ -221,7 +260,7 @@ def preset_or_detect(video: Path | None, channel: str):
         return (preset, "preset") if preset else (None, "none")
     if preset and face_inside(face, preset):
         return preset, "preset"
-    box = cam_box_from_face(face, W, H)
+    box = cam_box_from_face(face, W, H, top_limit=cam_top(video, face))
     # tidak ada preset, atau preset dari layout lama yang memotong wajah: simpan yang baru, supaya clip
     # yang wajahnya tidak terdeteksi (banyak gerak) jatuh ke kotak yang benar, bukan ke preset lama
     save_preset(channel, box, "auto")
