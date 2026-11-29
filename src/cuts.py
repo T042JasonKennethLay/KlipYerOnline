@@ -17,13 +17,43 @@ LOUD_OVER = 2.0      # dB di atas level omongan = ada kejadian penting, jangan d
 HOP = 0.05           # resolusi analisis suara (detik)
 
 
-def loudness_track(audio: Path, start: float, dur: float, sr: int = 16000) -> np.ndarray:
+def loudness_track(audio: Path, start: float, dur: float, sr: int = 16000, hop: float = HOP) -> np.ndarray:
     raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", str(audio),
                           "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"], capture_output=True, check=True).stdout
     x = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768
-    n = int(sr * HOP)
+    n = int(sr * hop)
     frames = x[: len(x) // n * n].reshape(-1, n) if len(x) >= n else np.zeros((1, n))
     return 20 * np.log10(np.sqrt((frames ** 2).mean(axis=1)) + 1e-6)
+
+
+END_LOOK = 0.45     # detik setelah kata terakhir yang diperiksa untuk mencari titik potong akhir
+END_HOP = 0.02
+END_DIP = 4.0       # dB, seberapa dalam jeda antar kata supaya dianggap batas
+
+
+def settle_end(words: list[dict], end: float, audio: Path | None) -> float:
+    """Geser akhir clip (waktu absolut) ke titik paling sepi setelah kata terakhir.
+
+    Timestamp akhir kata dari Whisper sering terlalu cepat: kalau streamer langsung lanjut bicara,
+    memotong tepat di timestamp itu memangkas ujung kata terakhir ("freaky" jadi "freak").
+    Di sini dicari lembah suara di antara kata terakhir dan kata berikutnya. Akhir hanya bisa mundur
+    ke belakang (lebih panjang), jadi kalau sudah ada jeda hening, `end` tidak berubah.
+    """
+    if audio is None or not Path(audio).exists():
+        return end
+    last = max((w for w in words if w["start"] < end), key=lambda w: w["end"], default=None)
+    if last is None:
+        return end
+    a = max(last["end"] - 0.05, 0.0)
+    try:
+        db = loudness_track(Path(audio), a, END_LOOK + 0.05, hop=END_HOP)
+    except subprocess.CalledProcessError:
+        return end
+    # lembah pertama: titik terendah lokal yang minimal END_DIP dB di bawah suara kata sebelumnya
+    for i in range(1, len(db) - 1):
+        if db[i] <= db[i - 1] and db[i] <= db[i + 1] and db[i] <= db[: i + 1].max() - END_DIP:
+            return round(max(end, a + (i + 0.5) * END_HOP), 3)
+    return end
 
 
 EVENT_PAD = 0.3      # detik yang disimpan di sekitar suara keras di dalam jeda
