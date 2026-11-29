@@ -9,6 +9,7 @@ venv/
 # Env & secrets
 .env
 .env.*
+!.env.example
 client_secret*.json
 cookies.txt
 
@@ -17,7 +18,7 @@ work/
 out/
 
 # Model & media besar
-models/*.onnx
+models/
 *.mp4
 *.m4a
 *.webm
@@ -29,3 +30,14 @@ Thumbs.db
 .vscode/
 .idea/
 .secrets/
+
+# aset audio (lisensi tiap file beda, jangan di-commit)
+assets/sfx/*
+assets/music/*
+!assets/sfx/.gitkeep
+!assets/music/.gitkeep
+
+# aplikasi desktop Tauri (app/)
+app/node_modules/
+app/src-tauri/target/
+app/src-tauri/gen/

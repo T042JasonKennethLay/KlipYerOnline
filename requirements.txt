@@ -1,4 +1,11 @@
-yt-dlp>=2026.11.23
+yt-dlp[default]>=2026.11.23
 numpy>=2.0
 scipy>=1.13
 matplotlib>=3.9
+faster-whisper>=1.2
+nvidia-cublas-cu12>=12.4
+nvidia-cudnn-cu12>=9,<10
+opencv-python-headless>=4.10
+anthropic>=2.0
+google-api-python-client>=2.200
+google-auth-oauthlib>=1.2
