@@ -14,7 +14,7 @@ import warnings
 from pathlib import Path
 
 from src.boundaries import words_in
-from src.captions import SIZES as CAPTION_SIZES, STYLES as CAPTION_STYLES, Look, build_ass
+from src.captions import SIZES as CAPTION_SIZES, STYLES as CAPTION_STYLES, Look, build_ass, no_emoji
 from src.cuts import PADS as CUT_PADS, plan_keep, remap, remap_words, settle_end, total
 from src.ingest import (StreamSource, download_audio, download_section, grab_probe, load_or_fetch_metadata,
                         stream_source)
@@ -223,7 +223,8 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
     use_hook = hook and punch is not None and e - s >= HOOK_MIN_CLIP
     hook_span = (max(s, punch - HOOK_PRE), min(e, punch + HOOK_POST)) if use_hook else None
     hook_info: dict = {}
-    title = plan.get("title", "") if show_title else ""
+    # emoji di judul untuk YouTube saja: libass menggambarnya hitam putih, jadi di video dibuang
+    title = no_emoji(plan.get("title", "")) if show_title else ""
 
     def render(src, offset: float) -> None:
         box = facecam(meta, src, s, cam_cache) if layout_pref.startswith("auto") else None
@@ -284,7 +285,7 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
             "cut": round(e - s - new_dur, 2), "score": plan["score"], "llm_score": plan.get("llm_score"),
             "layout": layout, "title": plan["title"], "punchline": plan["punchline"], "reason": plan["reason"],
             "source": how, "link": f"https://youtu.be/{vid}?t={int(s)}", "text": plan["text"],
-            "note": plan.get("note", ""), "version": version,
+            "note": plan.get("note", ""), "hashtags": plan.get("hashtags", []), "version": version,
             # semua yang dibutuhkan src.rerender untuk membuat ulang clip ini setelah diedit
             "edit": {"words": [{"word": w["word"], "start": round(w["start"], 3), "end": round(w["end"], 3)}
                                for w in plan["words"]],

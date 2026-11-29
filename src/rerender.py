@@ -90,6 +90,7 @@ def rerender(video_id: str, n: int, edit: dict, log=print) -> dict:
     captions = edit.get("captions") or ed["captions"]
     plan = {"start": old["start"], "end": old["end"], "words": words, "punchline": old["punchline"],
             "title": title, "note": edit.get("note", old.get("note", "")), "score": old["score"],
+            "hashtags": old.get("hashtags", []),
             "llm_score": old.get("llm_score"), "reason": old["reason"],
             "text": " ".join(w["word"].strip() for w in words)}
     version = int(old.get("version", 1)) + 1
