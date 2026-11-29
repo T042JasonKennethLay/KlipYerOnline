@@ -14,6 +14,36 @@ YDL_BASE = {"quiet": True, "no_warnings": True, "js_runtimes": {"node": {}, "den
 # Audio penuh dipakai untuk analisis DAN untuk suara clip, jadi tetap kualitas bagus.
 AUDIO_FORMAT = "bestaudio[ext=m4a]/bestaudio/best"
 URL_TTL = 3 * 3600      # link stream YouTube kedaluwarsa sekitar 6 jam, ambil ulang lebih awal
+# Client YouTube yang dicoba berurutan, masing-masing sekali: pilihan bawaan yt-dlp dulu (ikut client yang
+# sedang dilayani YouTube), lalu dua cadangan. Error yang tidak tertolong client lain langsung berhenti.
+PLAYER_CLIENTS = (None, ["web_embedded"], ["tv"])
+
+
+def ydl_call(url: str, opts: dict, action):
+    """Jalankan action(ydl) dengan cookies.txt (kalau ada) dan fallback player client.
+    Gagal -> src.errors.ClipError dengan kode yang bisa dipahami."""
+    from src.cookies import working_copy
+    from src.errors import classify
+
+    clients = PLAYER_CLIENTS if "youtu" in url else (None,)
+    first = None
+    with working_copy() as cookiefile:
+        for client in clients:
+            o = {**YDL_BASE, **opts}
+            if cookiefile:
+                o["cookiefile"] = cookiefile
+            if client:
+                o["extractor_args"] = {"youtube": {"player_client": client}}
+            try:
+                with yt_dlp.YoutubeDL(o) as ydl:
+                    return action(ydl)
+            except (yt_dlp.utils.YoutubeDLError, OSError) as e:
+                err = classify(e)
+                first = first or err
+                if not err.retryable or (err.code == "YT_SIGNIN" and cookiefile):
+                    break
+                print(f"yt-dlp gagal ({err.code}), coba client lain", file=sys.stderr, flush=True)
+    raise first
 
 
 def video_format(max_height: int) -> str:
@@ -30,8 +60,7 @@ def stream_format(max_height: int) -> str:
 
 
 def fetch_metadata(url: str) -> dict:
-    with yt_dlp.YoutubeDL({**YDL_BASE, "skip_download": True}) as ydl:
-        info = ydl.extract_info(url, download=False)
+    info = ydl_call(url, {"skip_download": True}, lambda ydl: ydl.extract_info(url, download=False))
     return {
         "id": info["id"],
         "url": info.get("webpage_url") or url,
@@ -62,13 +91,11 @@ def download_audio(url: str, video_id: str):
     if cached:
         return cached
     opts = {
-        **YDL_BASE,
         "format": AUDIO_FORMAT,
         "outtmpl": str(work_dir(video_id) / "audio.%(ext)s"),
         "noprogress": True,
     }
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        ydl.download([url])
+    ydl_call(url, opts, lambda ydl: ydl.download([url]))
     return find_audio(video_id)
 
 
@@ -78,7 +105,6 @@ def download_section(url: str, video_id: str, start: float, end: float, name: st
     if out.exists():
         return out
     opts = {
-        **YDL_BASE,
         "format": video_format(max_height),
         "outtmpl": str(work_dir(video_id) / f"{name}.%(ext)s"),
         "download_ranges": download_range_func(None, [(start, end)]),
@@ -86,8 +112,7 @@ def download_section(url: str, video_id: str, start: float, end: float, name: st
         "merge_output_format": "mp4",
         "noprogress": True,
     }
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        ydl.download([url])
+    ydl_call(url, opts, lambda ydl: ydl.download([url]))
     return out
 
 
@@ -129,8 +154,7 @@ def stream_source(url: str, audio: Path | None = None, max_height: int = 1080,
     if cached and not refresh and time.time() - cached.fetched < URL_TTL:
         cached.audio = audio
         return cached
-    with yt_dlp.YoutubeDL({**YDL_BASE, "format": stream_format(max_height)}) as ydl:
-        info = ydl.extract_info(url, download=False)
+    info = ydl_call(url, {"format": stream_format(max_height)}, lambda ydl: ydl.extract_info(url, download=False))
     v = (info.get("requested_formats") or [info])[0]
     headers = "".join(f"{k}: {val}\r\n" for k, val in (v.get("http_headers") or {}).items())
     src = StreamSource(v["url"], audio, headers, v["width"], v["height"], time.time())

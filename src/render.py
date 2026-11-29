@@ -39,20 +39,66 @@ def game_crop_x(src_w: int, src_h: int, cam_box: tuple[int, int, int, int]) -> i
     return max(0, min(x, src_w - gw)) // 2 * 2
 
 
+def canvas_filter(src: str, zoom: float = 1.0) -> str:
+    """Video 16:9 utuh di tengah kanvas 9:16, latarnya video yang sama di-blur dan digelapkan.
+    Blur dikerjakan di 270x480 lalu diperbesar: hasilnya mirip, jauh lebih ringan dari boxblur 1080p.
+    zoom > 1 memperbesar video depan (sisi kiri/kanan terpotong)."""
+    fg_w = int(W * max(1.0, min(zoom, 2.0))) // 2 * 2
+    crop = f",crop={W}:ih" if fg_w > W else ""
+    return (f"{src}split=2[bg][fg];"
+            f"[bg]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,"
+            f"boxblur=12:2,eq=brightness=-0.12:saturation=1.15,scale={W}:{H},setsar=1[bgb];"
+            f"[fg]scale={fg_w}:-2{crop},setsar=1[fgs];"
+            f"[bgb][fgs]overlay=(W-w)/2:(H-h)/2[stack]")
+
+
+def canvas_box(src_size: tuple[int, int] | None, zoom: float = 1.0) -> tuple[int, int]:
+    """(y atas, y bawah) video depan di kanvas, untuk menaruh judul dan caption di ruang kosong."""
+    sw, sh = src_size or (1920, 1080)
+    fg_w = W * max(1.0, min(zoom, 2.0))
+    fh = int(fg_w * sh / sw)
+    top = (H - fh) // 2
+    return top, top + fh
+
+
+def track_expr(keys: list[tuple[float, float]], src_size: tuple[int, int]) -> tuple[int, str]:
+    """(lebar crop, ekspresi x(t) piksel) dari titik kunci (t, pusat-x 0..1). Linear di antara titik,
+    tahan nilai pertama/terakhir di luar rentang. Dievaluasi ffmpeg per frame."""
+    sw, sh = src_size
+    cw = int(sh * 9 / 16) // 2 * 2
+    pts = [(t, int(max(0, min(cx * sw - cw / 2, sw - cw)))) for t, cx in keys]
+    expr = str(pts[-1][1])
+    for (t0, x0), (t1, x1) in reversed(list(zip(pts, pts[1:]))):
+        seg = f"{x0}+({x1 - x0})*(t-{t0:.3f})/{max(t1 - t0, 1e-3):.3f}" if x1 != x0 else str(x0)
+        expr = f"if(lt(t,{t1:.3f}),{seg},{expr})"
+    expr = f"if(lt(t,{pts[0][0]:.3f}),{pts[0][1]},{expr})"
+    return cw, expr      # dipakai di dalam tanda kutip tunggal di filtergraph, jadi koma aman
+
+
 def build_filter(ass: Path | None = None, cwd: Path | None = None,
                  cam_box: tuple[int, int, int, int] | None = None, src_size: tuple[int, int] | None = None,
-                 zoom: str = "", pre: str = "") -> str:
+                 zoom: str = "", pre: str = "", canvas: float | None = None,
+                 track: list[tuple[float, float]] | None = None) -> str:
+    """track: titik kunci (t, pusat-x 0..1) dalam timeline clip (sesudah jump cut) untuk crop yang
+    mengikuti wajah; butuh src_size."""
     """zoom: potongan filter tambahan setelah layout dan sebelum caption (lihat src.fx.zoom_filter).
-    pre: filter yang dipasang langsung di video sumber, misal jump cut (select + setpts)."""
+    pre: filter yang dipasang langsung di video sumber, misal jump cut (select + setpts).
+    canvas: kalau diisi (faktor zoom video depan), pakai layout kanvas blur, bukan crop."""
     fc = ""
     src = "[0:v]"
     if pre:
         fc, src = f"[0:v]{pre}[v0];", "[v0]"
-    if cam_box and src_size:
+    if canvas:
+        fc += canvas_filter(src, canvas)
+    elif track and src_size:
+        cw, expr = track_expr(track, src_size)
+        fc += f"{src}crop=w={cw}:h=ih:x='{expr}':y=0,scale={W}:{H},setsar=1[stack]"
+    elif cam_box and src_size:
         x, y, w, h = cam_box
         gx = game_crop_x(*src_size, cam_box)
         fc += (f"{src}split=2[a][b];"
-              f"[a]crop={w}:{h}:{x}:{y},scale={W}:{CAM_H},setsar=1[cam];"
+              # facecam di stream kecil (sekitar 340x200) lalu diperbesar 3x: lanczos + sedikit tajam
+              f"[a]crop={w}:{h}:{x}:{y},scale={W}:{CAM_H}:flags=lanczos,unsharp=5:5:0.7:5:5:0,setsar=1[cam];"
               f"[b]crop=ih*{W}/{GAME_H}:ih:{gx}:0,scale={W}:{GAME_H},setsar=1[game];"
               f"[cam][game]vstack=inputs=2[stack]")
     else:
@@ -79,17 +125,20 @@ def video_size(src: Path) -> tuple[int, int]:
 def render_vertical(src, out: Path, ass: Path | None = None,
                     cam_box: tuple[int, int, int, int] | None = None,
                     start: float = 0.0, end: float | None = None, fx: dict | None = None,
-                    keep: list[tuple[float, float]] | None = None) -> Path:
+                    keep: list[tuple[float, float]] | None = None, canvas: float | None = None,
+                    track: list[tuple[float, float]] | None = None) -> Path:
     """src: file lokal (Path) atau StreamSource (link langsung, butuh start dan end).
+    canvas: faktor zoom video depan untuk layout kanvas blur (None = crop biasa / facecam).
+    track: titik kunci face tracking (t, pusat-x 0..1) dalam timeline clip SESUDAH jump cut.
 
-    fx: {"punch": detik relatif atau None, "seed": int, "music": bool} untuk SFX, zoom, dan lagu.
+    fx: {"punch": detik relatif atau None, "seed": int, "music": bool, "zoom": bool} untuk SFX, zoom, dan lagu.
         punch sudah dalam timeline setelah jump cut.
     keep: potongan yang disimpan [(a, b)] relatif ke awal clip (src.cuts). None = tanpa jump cut.
     """
     out.parent.mkdir(parents=True, exist_ok=True)
     if isinstance(src, Path):
         inputs, amap = ["-i", str(src.resolve())], "0:a?"
-        size = video_size(src) if cam_box else None
+        size = video_size(src) if cam_box or track else None
         cwd = (ass or src).resolve().parent
     else:
         inputs, amap = src.input_args(start, end - start), src.audio_label
@@ -98,14 +147,15 @@ def render_vertical(src, out: Path, ass: Path | None = None,
     zoom = ""
     if fx:
         from src.fx import audio_plan, zoom_filter
-        zoom = zoom_filter(fx.get("punch"))
+        zoom = zoom_filter(fx.get("punch")) if fx.get("zoom", True) else ""
     cut = keep is not None and len(keep) > 1
     pre = ""
     if cut:
         from src.cuts import select_expr
         expr = select_expr(keep)
         pre = f"select='{expr}',setpts=N/FRAME_RATE/TB"
-    fc = build_filter(ass.resolve() if ass else None, cwd, cam_box, size if cam_box else None, zoom, pre)
+    fc = build_filter(ass.resolve() if ass else None, cwd, cam_box, size if cam_box or track else None, zoom, pre,
+                      canvas=None if cam_box else canvas, track=None if cam_box else track)
     if cut:
         fc += f";[{amap.rstrip('?')}]aselect='{expr}',asetpts=N/SR/TB[vcut]"
         amap = "[vcut]"
@@ -131,12 +181,33 @@ def render_vertical(src, out: Path, ass: Path | None = None,
     return out
 
 
+def duration(path: Path) -> float:
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                         capture_output=True, text=True, check=True).stdout
+    return float(out.strip() or 0)
+
+
+def join_hook(hook: Path, main: Path, out: Path, fade: float = 0.2) -> float:
+    """Hook pendek di depan clip utama, disambung kilatan putih (xfade) dan crossfade audio.
+    Return durasi akhir."""
+    hd = duration(hook)
+    fc = (f"[0:v]fps=30,settb=AVTB,setpts=PTS-STARTPTS[h];[1:v]fps=30,settb=AVTB,setpts=PTS-STARTPTS[m];"
+          f"[h][m]xfade=transition=fadewhite:duration={fade}:offset={max(hd - fade, 0.1):.3f},format=yuv420p[v];"
+          f"[0:a]aresample=48000[ha];[1:a]aresample=48000[ma];[ha][ma]acrossfade=d={fade}[a]")
+    cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(hook), "-i", str(main), "-filter_complex", fc,
+           "-map", "[v]", "-map", "[a]", *video_encoder(), "-r", "30",
+           "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(out)]
+    subprocess.run(cmd, check=True)
+    return hd + duration(main) - fade
+
+
 def main(argv: list[str]) -> None:
     if len(argv) < 3:
-        print("usage: python -m src.render <src.mp4> <out.mp4> [captions.ass]")
+        print("usage: python -m src.render <src.mp4> <out.mp4> [captions.ass] [--canvas]")
         sys.exit(1)
-    ass = Path(argv[3]) if len(argv) > 3 else None
-    out = render_vertical(Path(argv[1]), Path(argv[2]), ass)
+    rest = [a for a in argv[3:] if not a.startswith("--")]
+    ass = Path(rest[0]) if rest else None
+    out = render_vertical(Path(argv[1]), Path(argv[2]), ass, canvas=1.0 if "--canvas" in argv else None)
     print(f"saved : {out}")
 
 

@@ -51,6 +51,17 @@ Lagu dan SFX sendiri ditaruh di `assets/`, lihat [assets/README.md](assets/READM
 
 Model whisper di-download otomatis saat pertama jalan. Kalau download dari Hugging Face macet, taruh model manual di `models/faster-whisper-large-v3-turbo/`.
 
+### Kalau YouTube minta verifikasi ("not a bot")
+
+Simpan `cookies.txt` dari akun YouTube **cadangan** (ekspor dengan ekstensi browser "Get cookies.txt LOCALLY" saat membuka youtube.com):
+
+```powershell
+python -m src.cookies path\ke\cookies.txt    # diperiksa lalu disimpan ke .secrets/cookies.txt
+python -m src.cookies --status
+```
+
+yt-dlp hanya menerima salinan sementaranya, dan isi cookie tidak pernah dicetak ke log. Selain itu setiap panggilan ke YouTube mencoba client bawaan, lalu `web_embedded`, lalu `tv`. Kalau tetap gagal, pipeline mencetak satu baris `KLIP_ERROR {...}` (kode, judul, saran) yang ditampilkan aplikasi desktop sebagai kartu error.
+
 ### Upload ke YouTube
 
 Persiapan sekali:
