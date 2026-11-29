@@ -25,6 +25,7 @@ AUDIO_EXT = {".mp3", ".wav", ".m4a", ".ogg", ".flac"}
 MUSIC_VOL = 0.14      # sekitar -17 dB di bawah suara streamer, lalu ditekan lagi saat ada suara
 BOOM_VOL = 0.75
 WHOOSH_VOL = 0.25
+END_FADE = 0.12     # fade-out suara di akhir clip supaya potongan tidak terdengar "klik"
 LOUDNESS = -14     # LUFS, target YouTube. Semua clip volumenya sama
 GEN_VERSION = 2    # naikkan kalau resep SFX buatan berubah (file lama tidak dipakai lagi)
 ZOOM = 0.14           # zoom punch 14 persen, lalu kembali dalam sekitar 0.3 detik
@@ -114,7 +115,8 @@ def audio_plan(voice: str, first: int, punch: float | None, duration: float, see
         idx += 1
 
     chains.append(f"{''.join(mix)}amix=inputs={len(mix)}:normalize=0:duration=first,"
-                  f"loudnorm=I={LOUDNESS}:TP=-1.5:LRA=11,aresample=48000,alimiter=limit=0.89[aout]")
+                  f"loudnorm=I={LOUDNESS}:TP=-1.5:LRA=11,aresample=48000,alimiter=limit=0.89,"
+                  f"afade=t=out:st={max(duration - END_FADE, 0):.3f}:d={END_FADE}[aout]")
     return inputs, ";".join(chains)
 
 

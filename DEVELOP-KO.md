@@ -65,6 +65,7 @@ Keamanan: aplikasi hanya boleh memutar dan membuka file di `out/`. Link yang dib
 | 15 | **Judul yang rapi** | Aturan judul AI diganti dari gaya Gen Z (huruf kecil, wajib emoji) menjadi kalimat rapi: huruf kapital di awal, ejaan normal, emoji opsional (bawaannya tanpa). `proper_title` memastikan huruf pertama kapital apa pun jawaban AI-nya (judul yang diawali angka dibiarkan). Kunci cache refine/retitle kini ikut instruksinya, jadi aturan baru langsung berlaku saat video diproses ulang | Otomatis |
 | 16 | **Catatan konteks bisa dimatikan** | Kotak teks singkat dari AI di 4 detik pertama (fitur 8) sekarang punya toggle sendiri, terpisah dari judul. Di dialog Edit toggle-nya hanya muncul kalau clip memang punya catatan | Toggle "Catatan konteks" / `--no-note` / di dialog Edit |
 | 17 | **Facecam tidak memotong kepala** | (a) Facecam dicari sebagai wajah yang paling sering muncul di tempat yang sama, bukan wajah terbesar: di game seperti GTA wajah karakter sering lebih besar dari facecam. (b) Preset kotak per channel hanya dipakai kalau seluruh wajah plus ruang kepala masuk, dan diganti otomatis kalau layout-nya berubah. (c) Kotak otomatis lebih lega: 2,2x tinggi wajah, wajah di 45% dari atas. (d) Kotak disimpan di data edit clip sehingga render ulang memakai kotak yang sama; `"redetect": true` di edit.json memaksa deteksi ulang. (e) Wajah dibuat besar dan jelas: kotak 1,9x tinggi wajah diukur dari atas kepala, tidak naik melewati tepi atas facecam (dicari dari frame median, jadi strip overlay stream tidak ikut), dan panel kamera diperbesar dengan lanczos + sedikit sharpening. Perubahan di `src/reframe.py` milik KY, perlu dibahas sebelum merge ke develop | Otomatis |
+| 18 | **Akhir clip tidak memotong kata** | (a) Transkrip untuk LLM dipecah jadi frasa pendek dari timestamp kata (putus di jeda, tanda baca, atau tiap ~3 detik). Segmen Whisper untuk orang yang teriak bisa 10 detik lebih dan putus di tengah kalimat ("...just for her" | "to say thank you"), jadi LLM dulu memilih akhir clip di batas itu. (b) Kata yang sudah dimulai sebelum akhir dari LLM ikut utuh; dulu kata yang lewat batas dibuang tapi video tetap dipotong di sana, jadi kata terakhir kepotong. (c) Sisa setelah kata terakhir tidak masuk ke kata berikutnya, dan suara diberi fade-out 0,12 detik supaya potongan tidak terdengar "klik" | Otomatis |
 
 ### Contoh hasil fitur 8
 
@@ -186,7 +187,8 @@ develop (tidak diubah)
      ├─ feat/delete-project    (14)
      ├─ feat/proper-titles     (15)
      ├─ feat/note-toggle       (16)
-     └─ fix/facecam-headroom   (17)
+     ├─ fix/facecam-headroom   (17)
+     └─ fix/clip-end-cut       (18)
 ```
 
 Branch fitur dibuat berantai (masing-masing dari branch sebelumnya) karena hampir semuanya mengubah `pipeline.py`, lalu di-merge ke `develop-KO` berurutan dengan `--no-ff`. Belum ada yang di-push.
