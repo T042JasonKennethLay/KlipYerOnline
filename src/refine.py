@@ -11,6 +11,7 @@ Kalau semua gagal atau tidak ada key: heuristik, batas kalimat lebih ketat dan p
 import hashlib
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -59,16 +60,11 @@ For every candidate decide:
 - end: absolute second right after the payoff and the immediate reaction. Cut as soon as the
   energy drops.
 - punchline: absolute second of the single funniest or loudest beat (a sound effect goes there).
-- title: Shorts title, 2 to 8 words, at most 50 characters. Write it properly: sentence case, so it
-  starts with a capital letter and the rest uses normal capitalization (names capitalized, never all
-  lowercase, never ALL CAPS). It is a hook, not a summary: specific and punchy, it makes people
-  curious about the payoff. Patterns that work: "He thought he was him", "It's over for him",
-  "Nobody was ready for this answer", "This is why you stay broke", or a quoted line from the clip
-  like "\"I don't know him\"". Emojis are optional and the default is none; use at most one, at the
-  end, only when it clearly adds something. The patterns are templates: never copy an example title
-  word for word, every title must point at something specific in this clip (a person, object, or
-  line). Never use slurs or censored slurs (like n****). No hashtags. Do not invent things that are
-  not in the transcript.
+- title: Shorts title, 3 to 9 words, at most 60 characters. TITLE_RULES
+- hashtags: 4 to 8 hashtags for this clip, lowercase, letters and digits only, no # sign, no "shorts".
+  Mix the streamer's name (as fans search it), the game or topic, the people or characters in the
+  clip, and the kind of moment (funny, rage, jealous, fail...). Only things that are really in the
+  clip or the video title.
 - reason: one short sentence.
 - context: some candidates come with <video_context> (the chapter they are in and what happened just
   before). Use it to judge whether the clip stands on its own. If a stranger needs exactly one fact to
@@ -80,6 +76,21 @@ For every candidate decide:
 Length must follow the content, not a target. A quick reaction can be 7 to 15 seconds, a normal
 bit 15 to 30, a story up to 60. Shorter is better whenever the payoff still lands; clips that drag
 lose viewers. Use only times that appear in the transcript."""
+
+TITLE_RULES = """A title is a hook with energy, never a flat description
+  of what happens: "Who is this man with Lucia" or "He talks about his car" are flat and get skipped.
+  Sell the reaction, the stakes, or the best line: show the streamer's emotion (jealous, scared,
+  furious, shocked), use the streamer's short name when it helps, or quote the funniest line.
+  Tools, use them when they fit: one key word in CAPS for emphasis (at most one word), "?!" or "..."
+  at the end, a quoted line. One emoji at the end for funny or shocking moments (like 💀 😭 😳 🔥),
+  none for serious ones. Base capitalization is sentence case: a capital first letter, names
+  capitalized, never all lowercase, never the whole title in caps. Shapes that work (templates
+  only, never copy them word for word): "He was NOT ready for that answer 💀", "\\"I am never playing this
+  again\\" 😭", "Chat made him regret this instantly", "Bro got JEALOUS over a video game".
+  Every title must point at something specific in its own clip (a person, object, place, or line).
+  Never use slurs or censored slurs (like n****). No hashtags in the title. Do not invent things
+  that are not in the transcript."""
+SYSTEM = SYSTEM.replace("TITLE_RULES", TITLE_RULES)
 
 SCHEMA = {
     "type": "object",
@@ -98,8 +109,10 @@ SCHEMA = {
                     "title": {"type": "string"},
                     "reason": {"type": "string"},
                     "context": {"type": "string"},
+                    "hashtags": {"type": "array", "items": {"type": "string"}},
                 },
-                "required": ["id", "keep", "score", "start", "end", "punchline", "title", "reason", "context"],
+                "required": ["id", "keep", "score", "start", "end", "punchline", "title", "reason", "context",
+                             "hashtags"],
                 "additionalProperties": False,
             },
         }
@@ -107,6 +120,16 @@ SCHEMA = {
     "required": ["clips"],
     "additionalProperties": False,
 }
+
+
+def clean_tags(tags, limit: int = 8) -> list[str]:
+    """Hashtag dari AI jadi huruf kecil tanpa # dan spasi, unik, tanpa "shorts" (selalu ditambah sendiri)."""
+    out = []
+    for t in tags if isinstance(tags, list) else []:
+        t = re.sub(r"[^0-9a-z]", "", str(t).lower())
+        if t and t != "shorts" and len(t) <= 30 and t not in out:
+            out.append(t)
+    return out[:limit]
 
 
 def proper_title(title: str) -> str:
@@ -336,16 +359,12 @@ def ask_json(system: str, prompt: str, schema: dict, cache) -> tuple[dict | None
 RETITLE_SYSTEM = """You write the final titles for a batch of vertical short clips that will be posted on
 the same YouTube channel. You see every clip's transcript at once.
 
-Style: proper, clean titles. Sentence case: start with a capital letter, normal capitalization after
-that (names capitalized, never all lowercase, never ALL CAPS). 2 to 8 words, at most 50 characters,
-a hook that makes people curious about the payoff instead of a summary. Emojis are optional and the
-default is none; at most one, at the end, only when it clearly adds something.
+Style: 3 to 9 words, at most 60 characters. TITLE_RULES
 
 Hard rules:
 - Every title in the batch must be different, and no two may share the same phrase or template.
-- Each title points at something specific in its own clip (a person, object, place, or line).
-- Never use slurs or censored slurs (like n****), and no hashtags.
-- Do not invent things that are not in the transcript."""
+- Improve flat draft titles; keep a draft only if it already has energy."""
+RETITLE_SYSTEM = RETITLE_SYSTEM.replace("TITLE_RULES", TITLE_RULES)
 
 RETITLE_SCHEMA = {
     "type": "object",
@@ -390,7 +409,7 @@ def apply_llm(video_id: str, cands: list[dict], answers: list[dict]) -> list[dic
         start, end = clamp_len(start, end, punch)
         out.append({**c, "start": round(start, 2), "end": round(end, 2), "punchline": round(punch, 2),
                     "title": proper_title(a["title"]), "reason": a["reason"], "llm_score": a["score"],
-                    "note": (a.get("context") or "").strip()})
+                    "note": (a.get("context") or "").strip(), "hashtags": clean_tags(a.get("hashtags"))})
     return sorted(out, key=lambda c: (-c["llm_score"], -c["score"]))
 
 
@@ -412,7 +431,8 @@ MANUAL_MAX = 15     # kandidat per prompt manual: cukup pendek untuk chat gratis
 def manual_prompt(cands: list[dict], context: str = "") -> str:
     """Satu teks utuh untuk ditempel ke chat AI: instruksi, kandidat, dan format jawaban."""
     example = {"clips": [{"id": 0, "keep": True, "score": 8, "start": 1234.5, "end": 1258.0, "punchline": 1251.2,
-                          "title": "He thought he was him", "reason": "...", "context": ""}]}
+                          "title": "He was NOT ready for that 💀", "reason": "...", "context": "",
+                          "hashtags": ["streamername", "gamename", "funny"]}]}
     return (SYSTEM + "\n\n" + (context + "\n\n" if context else "") + build_prompt(cands[:MANUAL_MAX])
             + "\n\nAnswer with ONLY one JSON object, no other text, in exactly this shape "
               "(one entry per candidate id, keep=false for rejected ones):\n"
@@ -453,7 +473,7 @@ def parse_manual(text: str, n_cands: int) -> list[dict]:
                      "start": start, "end": end,
                      "punchline": float(punch) if isinstance(punch, (int, float)) else (start + end) / 2,
                      "title": proper_title(str(c.get("title") or "")), "reason": str(c.get("reason") or "pilihan manual"),
-                     "context": str(c.get("context") or "")})
+                     "context": str(c.get("context") or ""), "hashtags": clean_tags(c.get("hashtags"))})
     if not good:
         raise ValueError("Tidak ada clip yang bisa dipakai: setiap clip butuh id, keep, start, dan end.")
     if not any(c["keep"] for c in good):

@@ -102,6 +102,14 @@ class Look:
         return f"\\org({pos[0]},{pos[1]})\\frz{TILT}\\t(0,{TILT_MS},\\frz0)"
 
 
+EMOJI = re.compile("[🀀-🫿☀-➿️‍]")
+
+
+def no_emoji(text: str) -> str:
+    """Buang emoji (libass hanya bisa hitam putih) dan rapikan spasinya."""
+    return " ".join(EMOJI.sub("", text).split())
+
+
 def font_family(path: Path) -> str | None:
     """Nama family font (yang dicari libass), dibaca dari tabel name."""
     try:

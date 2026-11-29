@@ -48,17 +48,40 @@ def clean_title(text: str) -> str:
     return re.sub(r"[<>]", "", text).strip()
 
 
-def make_metadata(clip: dict, info: dict) -> dict:
-    """Gaya clip channel teratas (data/trends): judul hook pendek tanpa nama channel, hashtag di
-    deskripsi (#shorts, nama streamer, lalu hashtag yang sedang ramai), kredit ke video sumber."""
+HASHTAG_MAX = 15     # YouTube mengabaikan SEMUA hashtag kalau lebih dari 15
+FILLER_TAGS = ["funny", "funnymoments", "reaction", "streamer", "livestream", "gaming", "clips", "viral", "fyp"]
+TAGS_CHARS = 450     # batas field tags YouTube 500 karakter
+
+
+def source_tags(title: str) -> list[str]:
+    """Nama game bernomor dari judul video sumber: "GTA 6" jadi gta6 dan gta, "FIFA 25" jadi fifa25 dan fifa."""
+    out = []
+    for name, num in re.findall(r"\b([A-Za-z]{2,})\s?(\d{1,2})\b", title):
+        if name.isupper():
+            out += [f"{name}{num}".lower(), name.lower()]
+    return out
+
+
+def hashtags(clip: dict, info: dict) -> list[str]:
+    """Paling banyak 15: streamer, hashtag dari AI untuk clip ini, game, #shorts, tren yang relevan, lalu
+    hashtag umum. Tiga pertama tampil di atas judul, jadi yang paling spesifik ditaruh duluan."""
     from src.trends import top_hashtags
 
+    channel = re.sub(r"[^a-z0-9]", "", (info.get("channel") or "").lower())
+    src_text = re.sub(r"[^a-z0-9]", "", f"{info['title']} {info.get('channel') or ''}".lower())
+    relevant = [h[1:] for h in top_hashtags(30) if h[1:] in src_text]     # misal #ishowspeed untuk video Speed
+    order = [channel, *(clip.get("hashtags") or []), *source_tags(info["title"]), "shorts", *relevant,
+             *FILLER_TAGS]
+    tags = [t for t in dict.fromkeys(order) if t]
+    return ["#" + t for t in tags[:HASHTAG_MAX]]
+
+
+def make_metadata(clip: dict, info: dict) -> dict:
+    """Gaya clip channel teratas (data/trends): judul hook pendek tanpa nama channel, hashtag di
+    deskripsi, kredit ke video sumber."""
     channel = info.get("channel") or ""
     title = clean_title(clip.get("title") or info["title"])[:TITLE_MAX]
-    tag = "#" + re.sub(r"[^a-z0-9]", "", channel.lower()) if channel else ""
-    src_text = re.sub(r"[^a-z0-9]", "", f"{info['title']} {channel}".lower())
-    relevant = [h for h in top_hashtags(30) if h[1:] in src_text]     # misal #ishowspeed untuk video Speed
-    tags_line = list(dict.fromkeys(t for t in ["#shorts", tag, *relevant, "#twitch"] if t))[:5]
+    tags_line = hashtags(clip, info)
     desc = "\n".join([
         title,
         "",
@@ -67,8 +90,12 @@ def make_metadata(clip: dict, info: dict) -> dict:
         "",
         " ".join(tags_line),
     ])
-    tags = [t for t in [channel, "shorts", "streamer clips", "twitch", "funny moments"] if t]
-    return {"title": title, "description": desc, "tags": tags, "categoryId": CATEGORY_GAMING}
+    keywords, size = [], 0
+    for t in dict.fromkeys([channel, *(h[1:] for h in tags_line), "streamer clips", "funny moments"]):
+        if t and size + len(t) + 1 <= TAGS_CHARS:
+            keywords.append(t)
+            size += len(t) + 1
+    return {"title": title, "description": desc, "tags": keywords, "categoryId": CATEGORY_GAMING}
 
 
 QUOTA_REASONS = ("quotaExceeded", "uploadLimitExceeded", "dailyLimitExceeded", "rateLimitExceeded")
