@@ -15,7 +15,7 @@ from pathlib import Path
 
 from src.boundaries import words_in
 from src.captions import SIZES as CAPTION_SIZES, STYLES as CAPTION_STYLES, Look, build_ass
-from src.cuts import PADS as CUT_PADS, plan_keep, remap, remap_words, total
+from src.cuts import PADS as CUT_PADS, plan_keep, remap, remap_words, settle_end, total
 from src.ingest import (StreamSource, download_audio, download_section, grab_probe, load_or_fetch_metadata,
                         stream_source)
 from src.paths import out_dir, work_dir
@@ -210,7 +210,8 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
     hook: momen punchline diputar duluan (3-4 s) sebelum clip, disambung kilatan putih.
     version: > 1 untuk render ulang hasil edit (nama file baru, supaya pemutar tidak memakai cache lama)."""
     vid = meta["id"]
-    s, e = plan["start"], plan["end"]
+    s = plan["start"]
+    e = settle_end(plan["words"], plan["end"], audio)
     out = out_dir(vid) / (f"clip_{idx:02d}_{int(s)}.mp4" if version == 1 else f"clip_{idx:02d}_{int(s)}_v{version}.mp4")
     cap = work_dir(vid) / f"cap_{int(s * 100)}.ass"
     punch = plan.get("punchline")
