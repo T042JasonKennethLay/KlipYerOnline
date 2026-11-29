@@ -42,6 +42,8 @@ GEMINI_MODELS = [m for m in [os.getenv("GEMINI_MODEL"), "gemini-3.5-flash", "gem
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"
 MIN_LEN, MAX_LEN = 6.0, 60.0
 TAIL = 0.35          # sisa sedikit setelah kata terakhir supaya tidak kepotong
+END_GRACE = 0.15     # kata yang mulai sesaat setelah `end` dari LLM tetap ikut
+PHRASE_GAP, PHRASE_MAX = 0.35, 3.0   # pemecah transkrip jadi frasa untuk prompt LLM
 
 SYSTEM = """You edit livestream VODs into vertical short clips (TikTok, YouTube Shorts).
 You get transcripts of candidate moments that were picked because the audio got loud.
@@ -147,12 +149,21 @@ def loud_peak(video_id: str, start: float, end: float) -> float:
 
 
 def snap_to_words(segments: list[dict], start: float, end: float) -> tuple[float, float]:
-    """Rapatkan batas ke kata: mulai di kata pertama, selesai sedikit setelah kata terakhir."""
-    words = [w for s in segments for w in s.get("words", [])]
-    inside = [w for w in words if w["start"] >= start - 0.3 and w["end"] <= end + 0.5]
+    """Rapatkan batas ke kata: mulai di kata pertama, selesai sedikit setelah kata terakhir.
+
+    Kata yang sudah dimulai sebelum `end` ikut utuh (dulu kata yang lewat `end` + 0.5 s dibuang,
+    padahal video tetap dipotong di `end`, jadi kata terakhir kepotong di tengah). Sisa setelah
+    kata terakhir tidak boleh masuk ke kata berikutnya: kalau streamer masih lanjut bicara, clip
+    berhenti tepat sebelum kata berikutnya (render memberi fade-out singkat).
+    """
+    words = sorted((w for s in segments for w in s.get("words", [])), key=lambda w: w["start"])
+    inside = [w for w in words if w["start"] >= start - 0.3 and w["start"] < end + END_GRACE]
     if not inside:
         return start, end
-    return round(inside[0]["start"], 2), round(inside[-1]["end"] + TAIL, 2)
+    last = inside[-1]
+    nxt = next((w["start"] for w in words if w["start"] >= last["end"] and w is not last), None)
+    tail = TAIL if nxt is None else max(0.0, min(TAIL, nxt - last["end"]))
+    return round(inside[0]["start"], 2), round(last["end"] + tail, 2)
 
 
 def clamp_len(start: float, end: float, peak: float) -> tuple[float, float]:
@@ -164,8 +175,31 @@ def clamp_len(start: float, end: float, peak: float) -> tuple[float, float]:
     return start, end
 
 
+def phrases(segments: list[dict]) -> list[tuple[float, float, str]]:
+    """Pecah transkrip jadi frasa pendek dari timestamp kata.
+
+    Segmen Whisper untuk orang yang teriak tanpa jeda bisa 10 detik lebih dan putus di tempat acak
+    ("...just for her" | "to say thank you"), jadi LLM memilih `end` di batas segmen itu dan
+    punchline-nya terpotong. Frasa putus di jeda, tanda baca akhir kalimat, atau tiap ~3 detik.
+    """
+    out = []
+    for s in segments:
+        words = s.get("words") or []
+        if not words:
+            out.append((s["start"], s["end"], s["text"].strip()))
+            continue
+        cur: list[dict] = []
+        for w, nxt in zip(words, [*words[1:], None]):
+            cur.append(w)
+            if (nxt is None or nxt["start"] - w["end"] >= PHRASE_GAP or w["word"].strip()[-1:] in ".?!"
+                    or w["end"] - cur[0]["start"] >= PHRASE_MAX):
+                out.append((cur[0]["start"], cur[-1]["end"], " ".join(x["word"].strip() for x in cur)))
+                cur = []
+    return out
+
+
 def render_transcript(segments: list[dict]) -> str:
-    return "\n".join(f"[{s['start']:.1f}-{s['end']:.1f}] {s['text'].strip()}" for s in segments)
+    return "\n".join(f"[{a:.1f}-{b:.1f}] {t}" for a, b, t in phrases(segments))
 
 
 # ---------- jalur heuristik ----------
