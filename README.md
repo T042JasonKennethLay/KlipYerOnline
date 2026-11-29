@@ -13,6 +13,7 @@ AI auto-clipper: kasih link video YouTube, keluar clip vertikal 9:16 yang siap u
 - Efek gaya clipper: boom + zoom di punchline, judul hook, lagu latar yang mengecil saat streamer ngomong
 - Deteksi facecam otomatis (YuNet) + preset per channel
 - Render 9:16: facecam di atas, gameplay di bawah, atau center crop kalau tidak ada facecam
+- Dua orang (`--layout duo` / `speaker`): podcast berdua dibagi atas-bawah, dua facecam berdampingan di atas gameplay, atau kamera yang pindah ke orang yang sedang bicara (dari gerakan mulut)
 
 ## Tech stack
 
@@ -40,6 +41,7 @@ Opsi:
 - `--effects all|sfx|none`: semua efek (default), tanpa lagu, atau polos
 - `--pool N`: jumlah puncak sinyal yang dipakai (default top x 3)
 - `--no-cuts`: tanpa jump cut
+- `--layout`: `auto` (facecam atau crop tengah, default), `auto-canvas`, `auto-track`, `canvas`, `center`, `track`, `duo` (dua orang, layar dibagi), `speaker` (dua orang, kamera ikut yang bicara)
 - `--quick`: hanya puncak sinyal, tanpa transkrip dan scan seluruh video (lebih cepat, tapi momen yang tidak keras bisa terlewat)
 - `--upload private|unlisted|public`: langsung upload ke YouTube kamu setelah render
 

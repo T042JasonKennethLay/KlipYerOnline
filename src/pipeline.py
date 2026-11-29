@@ -16,6 +16,7 @@ from pathlib import Path
 from src.boundaries import words_in
 from src.captions import SIZES as CAPTION_SIZES, STYLES as CAPTION_STYLES, Look, build_ass, no_emoji
 from src.cuts import PADS as CUT_PADS, plan_keep, remap, remap_words, settle_end, total
+from src.duo import duo_layout, hard_keys, speaker_track
 from src.ingest import (StreamSource, download_audio, download_section, grab_probe, load_or_fetch_metadata,
                         stream_source)
 from src.paths import out_dir, work_dir
@@ -29,13 +30,15 @@ from src.summary import publish as publish_summary
 from src.transcribe import transcribe_candidate
 
 MIN_WORDS_PER_SEC = 0.25         # kata/detik di sekitar puncak; di bawah ini = momen hening (butuh VLM, belum ada)
-CAPTION_Y = {"cam": 790, "center": 1180}
-TITLE_Y = {"cam": 60, "center": 260}
+CAPTION_Y = {"cam": 790, "duo-cam": 790, "duo": 960, "center": 1180}     # duo: caption di sambungan dua panel
+TITLE_Y = {"cam": 60, "duo-cam": 60, "duo": 60, "center": 260}
 # auto        : facecam kalau ketemu, kalau tidak crop tengah (perilaku lama)
 # auto-canvas : facecam kalau ketemu, kalau tidak kanvas blur (video 16:9 utuh, HUD game tetap terlihat)
 # auto-track  : facecam kalau ketemu, kalau tidak crop yang mengikuti wajah (IRL / just chatting)
 # canvas      : selalu kanvas blur      center: selalu crop tengah      track: selalu ikuti wajah
-LAYOUTS = ("auto", "auto-canvas", "auto-track", "canvas", "center", "track")
+# duo         : dua orang, layar dibagi (podcast: atas-bawah; dua facecam: berdampingan di atas gameplay)
+# speaker     : dua orang, kamera pindah ke yang sedang bicara (lihat src.duo)
+LAYOUTS = ("auto", "auto-canvas", "auto-track", "canvas", "center", "track", "duo", "speaker")
 CANVAS_ZOOM = 1.0
 HOOK_PRE, HOOK_POST = 2.5, 1.0     # hook: punchline diputar duluan, 2.5 s sebelum sampai 1 s sesudahnya
 HOOK_MIN_CLIP = 10.0               # clip lebih pendek dari ini tidak perlu hook (sudah cepat)
@@ -195,6 +198,35 @@ def follow_face(src, s: float, e: float, keep) -> list[tuple[float, float]] | No
     return out
 
 
+def duo_boxes(meta: dict, src, s: float, cam_cache: dict) -> dict | None:
+    """Layout dua orang, dideteksi sekali per video dari potongan 20 detik."""
+    if "duo" not in cam_cache:
+        probe = grab_probe(src, s, work_dir(meta["id"]) / f"probe_{int(s)}.mp4") if isinstance(src, StreamSource) else src
+        cam_cache["duo"] = duo_layout(probe)
+        log(f"duo: {cam_cache['duo'] or 'dua orang tidak ditemukan'}")
+    return cam_cache["duo"]
+
+
+def follow_speaker(src, s: float, e: float, keep, words: list[dict]) -> list[tuple[float, float]] | None:
+    """Crop yang pindah ke orang yang sedang bicara, dipetakan ke timeline setelah jump cut."""
+    if isinstance(src, StreamSource):
+        args, size = src.video_args(s, e - s), (src.width, src.height)
+    else:
+        args, size = ["-i", str(src)], video_size(src)
+    speech = [(w["start"] - s, w["end"] - s) for w in words]
+    shots = speaker_track(args, *size, e - s, speech)
+    if not shots:
+        return None
+    out: list[tuple[float, float]] = []
+    for t, cx in shots:
+        nt = round(remap(t, keep), 3)
+        if out and nt <= out[-1][0] + 0.05:
+            out[-1] = (out[-1][0], cx)      # dua shot jatuh di titik potong yang sama: ambil yang terbaru
+        else:
+            out.append((nt, cx))
+    return hard_keys(out)
+
+
 def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effects: str = "all",
                 cuts: bool = True, layout_pref: str = "auto", captions: str = "karaoke",
                 hook: bool = False, version: int = 1, show_title: bool = True, zoom: bool = True,
@@ -229,11 +261,15 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
     def render(src, offset: float) -> None:
         box = facecam(meta, src, s, cam_cache) if layout_pref.startswith("auto") else None
         track = None
-        if not box and layout_pref in ("auto-track", "track"):
+        duo = duo_boxes(meta, src, s, cam_cache) if layout_pref == "duo" else None
+        if layout_pref == "speaker":
+            track = follow_speaker(src, s, e, keep, plan["words"])
+            log(f"  speaker: {len(track) // 2 + 1} shot" if track else "  speaker: hanya satu orang, ikuti wajah")
+        if not box and not duo and not track and layout_pref in ("auto-track", "track", "speaker"):
             track = follow_face(src, s, e, keep)
             log(f"  face tracking: {len(track)} titik kunci" if track else "  face tracking: wajah tidak cukup, crop tengah")
-        layout = ("cam" if box else "track" if track
-                  else "canvas" if layout_pref in ("canvas", "auto-canvas") else "center")
+        layout = ("cam" if box else ("duo" if duo["mode"] == "stack" else "duo-cam") if duo else "track" if track
+                  else "canvas" if layout_pref in ("canvas", "auto-canvas", "duo") else "center")
         cam_cache["layout"] = layout
         size = (src.width, src.height) if isinstance(src, StreamSource) else None
         cap_y, title_y = text_positions(layout, size)
@@ -241,7 +277,7 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
         build_ass(remap_words(plan["words"], s, keep), s, s + new_dur, cap, pos=(540, cap_y),
                   title="" if with_hook else title,       # dengan hook, judul tampil di hook
                   title_y=title_y, style=captions, note=plan.get("note", "") if show_note else "",
-                  note_y=650 if layout == "cam" else None,     # cam: tepat di bawah panel kamera, tidak menutupi wajah
+                  note_y=650 if layout in ("cam", "duo-cam") else None,     # cam: tepat di bawah panel kamera, tidak menutupi wajah
                   look=look)
         canvas = CANVAS_ZOOM if layout == "canvas" else None
         fx = None if effects == "none" else {
@@ -249,11 +285,11 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
             "seed": int(s), "music": effects == "all", "zoom": zoom}
         main_out = work_dir(vid) / f"main_{int(s * 100)}.mp4" if with_hook else out
         if isinstance(src, StreamSource):
-            render_vertical(src, main_out, cap, box, s, e, fx=fx, keep=keep, canvas=canvas, track=track)
+            render_vertical(src, main_out, cap, box, s, e, fx=fx, keep=keep, canvas=canvas, track=track, duo=duo)
         else:
             if hook_span:
                 log("  hook dilewati (sumber hasil download, bukan stream)")
-            render_vertical(src, main_out, cap, box, fx=fx, keep=keep, canvas=canvas, track=track)
+            render_vertical(src, main_out, cap, box, fx=fx, keep=keep, canvas=canvas, track=track, duo=duo)
         if with_hook:
             hs, he = hook_span
             hcap = work_dir(vid) / f"hookcap_{int(s * 100)}.ass"
@@ -264,7 +300,7 @@ def render_clip(meta: dict, plan: dict, idx: int, cam_cache: dict, audio, effect
             hfx = None if effects == "none" else {"punch": punch - hs, "seed": int(s) + 1, "music": False,
                                                     "zoom": zoom}
             hook_out = work_dir(vid) / f"hook_{int(s * 100)}.mp4"
-            render_vertical(src, hook_out, hcap, box, hs, he, fx=hfx, canvas=canvas, track=htrack)
+            render_vertical(src, hook_out, hcap, box, hs, he, fx=hfx, canvas=canvas, track=htrack, duo=duo)
             hook_info["duration"] = join_hook(hook_out, main_out, out)
             hook_info["span"] = [round(hs, 2), round(he, 2)]
 
@@ -347,7 +383,8 @@ def main() -> None:
     ap.add_argument("--layout", choices=LAYOUTS, default="auto",
                     help="auto = facecam atau crop tengah (default), auto-canvas = facecam atau kanvas blur, "
                          "auto-track = facecam atau ikuti wajah, canvas = selalu kanvas blur, "
-                         "center = selalu crop tengah, track = selalu ikuti wajah")
+                         "center = selalu crop tengah, track = selalu ikuti wajah, "
+                         "duo = dua orang dengan layar dibagi, speaker = dua orang, kamera ikut yang bicara")
     ap.add_argument("--captions", choices=CAPTION_STYLES, default="karaoke",
                     help="karaoke = 3 kata, kata aktif kuning (default), pop = satu kata besar, "
                          "standard = kalimat pendek putih, sorot = 1-2 baris, yang diucapkan kuning, "
