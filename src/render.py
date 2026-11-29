@@ -75,20 +75,44 @@ def track_expr(keys: list[tuple[float, float]], src_size: tuple[int, int]) -> tu
     return cw, expr      # dipakai di dalam tanda kutip tunggal di filtergraph, jadi koma aman
 
 
+def duo_filter(src: str, duo: dict, src_size: tuple[int, int]) -> str:
+    """Dua orang. stack: kotak kiri di atas, kanan di bawah (1080x960 masing-masing).
+    cams: dua panel facecam 540x640 berdampingan di atas, gameplay di bawah menjauhi keduanya."""
+    (x1, y1, w1, h1), (x2, y2, w2, h2) = duo["boxes"]
+    if duo["mode"] == "stack":
+        half = H // 2
+        return (f"{src}split=2[a][b];"
+                f"[a]crop={w1}:{h1}:{x1}:{y1},scale={W}:{half}:flags=lanczos,setsar=1[p1];"
+                f"[b]crop={w2}:{h2}:{x2}:{y2},scale={W}:{half}:flags=lanczos,setsar=1[p2];"
+                f"[p1][p2]vstack=inputs=2[stack]")
+    gx = duo.get("game_x", (src_size[0] - int(src_size[1] * W / GAME_H)) // 2)     # lihat src.duo.game_x
+    pw = W // 2
+    sharp = f"scale={pw}:{CAM_H}:flags=lanczos,unsharp=5:5:0.7:5:5:0,setsar=1"
+    return (f"{src}split=3[a][b][c];"
+            f"[a]crop={w1}:{h1}:{x1}:{y1},{sharp}[c1];"
+            f"[b]crop={w2}:{h2}:{x2}:{y2},{sharp}[c2];"
+            f"[c1][c2]hstack=inputs=2[cam];"
+            f"[c]crop=ih*{W}/{GAME_H}:ih:{gx}:0,scale={W}:{GAME_H},setsar=1[game];"
+            f"[cam][game]vstack=inputs=2[stack]")
+
+
 def build_filter(ass: Path | None = None, cwd: Path | None = None,
                  cam_box: tuple[int, int, int, int] | None = None, src_size: tuple[int, int] | None = None,
                  zoom: str = "", pre: str = "", canvas: float | None = None,
-                 track: list[tuple[float, float]] | None = None) -> str:
+                 track: list[tuple[float, float]] | None = None, duo: dict | None = None) -> str:
     """track: titik kunci (t, pusat-x 0..1) dalam timeline clip (sesudah jump cut) untuk crop yang
     mengikuti wajah; butuh src_size."""
     """zoom: potongan filter tambahan setelah layout dan sebelum caption (lihat src.fx.zoom_filter).
     pre: filter yang dipasang langsung di video sumber, misal jump cut (select + setpts).
-    canvas: kalau diisi (faktor zoom video depan), pakai layout kanvas blur, bukan crop."""
+    canvas: kalau diisi (faktor zoom video depan), pakai layout kanvas blur, bukan crop.
+    duo: {"mode": "stack"|"cams", "boxes": [kotak kiri, kotak kanan]} dari src.duo.duo_layout."""
     fc = ""
     src = "[0:v]"
     if pre:
         fc, src = f"[0:v]{pre}[v0];", "[v0]"
-    if canvas:
+    if duo and src_size:
+        fc += duo_filter(src, duo, src_size)
+    elif canvas:
         fc += canvas_filter(src, canvas)
     elif track and src_size:
         cw, expr = track_expr(track, src_size)
@@ -126,7 +150,7 @@ def render_vertical(src, out: Path, ass: Path | None = None,
                     cam_box: tuple[int, int, int, int] | None = None,
                     start: float = 0.0, end: float | None = None, fx: dict | None = None,
                     keep: list[tuple[float, float]] | None = None, canvas: float | None = None,
-                    track: list[tuple[float, float]] | None = None) -> Path:
+                    track: list[tuple[float, float]] | None = None, duo: dict | None = None) -> Path:
     """src: file lokal (Path) atau StreamSource (link langsung, butuh start dan end).
     canvas: faktor zoom video depan untuk layout kanvas blur (None = crop biasa / facecam).
     track: titik kunci face tracking (t, pusat-x 0..1) dalam timeline clip SESUDAH jump cut.
@@ -138,7 +162,7 @@ def render_vertical(src, out: Path, ass: Path | None = None,
     out.parent.mkdir(parents=True, exist_ok=True)
     if isinstance(src, Path):
         inputs, amap = ["-i", str(src.resolve())], "0:a?"
-        size = video_size(src) if cam_box or track else None
+        size = video_size(src) if cam_box or track or duo else None
         cwd = (ass or src).resolve().parent
     else:
         inputs, amap = src.input_args(start, end - start), src.audio_label
@@ -154,8 +178,8 @@ def render_vertical(src, out: Path, ass: Path | None = None,
         from src.cuts import select_expr
         expr = select_expr(keep)
         pre = f"select='{expr}',setpts=N/FRAME_RATE/TB"
-    fc = build_filter(ass.resolve() if ass else None, cwd, cam_box, size if cam_box or track else None, zoom, pre,
-                      canvas=None if cam_box else canvas, track=None if cam_box else track)
+    fc = build_filter(ass.resolve() if ass else None, cwd, cam_box, size if cam_box or track or duo else None, zoom,
+                      pre, canvas=None if cam_box else canvas, track=None if cam_box else track, duo=duo)
     if cut:
         fc += f";[{amap.rstrip('?')}]aselect='{expr}',asetpts=N/SR/TB[vcut]"
         amap = "[vcut]"
